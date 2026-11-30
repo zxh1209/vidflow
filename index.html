@@ -1,0 +1,2072 @@
+import React, { useState, useMemo, useCallback, useEffect, useRef, createContext, useContext } from "react";
+
+/* VidFlow · AI 漫剧创作工作台 — 六工坊 / 双引擎 / 时间轴 / Canvas 成片 / 撤销 */
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MIN_PWD = 8;
+const PROJECT_KEY = "vidflow.project.v6";
+const PREV_KEYS = ["vidflow.project.v5", "vidflow.project.v4", "vidflow.project.v3"];
+const LEGACY = { s: "vidflow.scriptStudio.v1", b: "vidflow.storyboard.v1", c: "vidflow.characters.v1" };
+const SOCIAL = [{ key: "google", label: "Google" }, { key: "github", label: "GitHub" }, { key: "apple", label: "Apple" }, { key: "qq", label: "QQ" }];
+const GENRES = ["玄幻", "都市", "古风", "悬疑", "校园"];
+const SHOTS = ["远景", "中景", "近景", "特写"];
+const MOVES = ["推", "拉", "摇", "移", "固定"];
+const GENDERS = ["男", "女", "其他"];
+const VOICES = ["磁性旁白男声", "温柔少女音", "清朗少年音", "低沉御姐音", "憨厚大叔音", "元气萝莉音"];
+const PRESETS = {
+  磁性旁白男声: { pitch: 0.7, rate: 0.85 }, 温柔少女音: { pitch: 1.3, rate: 1.0 }, 清朗少年音: { pitch: 1.15, rate: 1.1 },
+  低沉御姐音: { pitch: 0.9, rate: 0.95 }, 憨厚大叔音: { pitch: 0.6, rate: 0.8 }, 元气萝莉音: { pitch: 1.5, rate: 1.15 }
+};
+const ROLE_VOICE = { 林小满: "温柔少女音", 楚夜: "清朗少年音", 苏念: "温柔少女音", 陈屿: "清朗少年音" };
+const GRADS = ["from-violet-400 to-purple-600", "from-fuchsia-400 to-pink-600", "from-indigo-400 to-violet-600", "from-sky-400 to-indigo-600", "from-rose-400 to-fuchsia-600"];
+const TRANSITIONS = ["淡入淡出", "溶解", "无转场"];
+const EDIT_PRESETS = ["把晴天改成雨天", "换成赛博朋克城市背景", "改成水墨画风格", "把白天换成黄昏"];
+const DEFAULT_OPTS = { subtitles: true, dubOn: true, transition: "淡入淡出", grain: 0.35, motion: 1, subSize: 0.045, speed: 1, vignette: 0.6, hue: 0 };
+const SOURCE_PLACEHOLDER = "在此粘贴小说原文，例如：\n夜色压着长安城，雨已经下了三天。\n林小满撑着油纸伞站在屋檐下…";
+const BOARD_PLACEHOLDER = "生成剧本后，分镜会自动出现在这里，可手动编辑...";
+
+const S = ({ className = "h-4 w-4", children, sw = 1.7, fill = "none" }) => (
+  <svg className={className} viewBox="0 0 24 24" fill={fill} stroke="currentColor" strokeWidth={sw} aria-hidden="true">{children}</svg>
+);
+const ILogo = ({ className = "h-5 w-5" }) => (<S className={className}><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3h11A2.5 2.5 0 0 1 20 5.5v13a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 18.5v-13Z" opacity=".45" /><path d="M10.2 8.6a1 1 0 0 1 1.52-.85l4.2 2.6a1 1 0 0 1 0 1.7l-4.2 2.6a1 1 0 0 1-1.52-.85V8.6Z" fill="currentColor" stroke="none" /><path d="M4 8.2h16M4 15.8h16" strokeWidth="1.2" opacity=".25" /></S>);
+const IGoogle = () => (<svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" aria-hidden="true"><path fill="#EA4335" d="M12 10.2v3.9h5.5a4.7 4.7 0 0 1-2 3.1l3.2 2.5c1.9-1.7 3-4.3 3-7.3 0-.7-.1-1.4-.2-2H12Z" /><path fill="#34A853" d="M6.6 14.3 5.8 15l-2.6 2c1.6 3.2 4.9 5.4 8.8 5.4 2.7 0 5-.9 6.7-2.4l-3.2-2.5c-.9.6-2 1-3.5 1a5.9 5.9 0 0 1-5.4-4.2Z" /><path fill="#FBBC05" d="M3.2 7c-.6 1.2-.9 2.6-.9 4s.3 2.8.9 4l3.4-2.6a5.9 5.9 0 0 1 0-3.8L3.2 7Z" /><path fill="#4285F4" d="M12 5.4c1.5 0 2.8.5 3.8 1.5l2.9-2.9C16.9 2.3 14.7 1.3 12 1.3 8.1 1.3 4.8 3.5 3.2 6.9l3.4 2.7A5.9 5.9 0 0 1 12 5.4Z" /></svg>);
+const IGitHub = () => (<svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1.8a10.2 10.2 0 0 0-3.2 19.9c.5.1.7-.2.7-.5v-1.9c-2.8.6-3.4-1.3-3.4-1.3-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.3 1.1 2.9.8.1-.7.4-1.1.6-1.4-2.2-.2-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.4-1.3.1-2.7 0 0 .8-.3 2.7 1a9.4 9.4 0 0 1 5 0c1.9-1.3 2.7-1 2.7-1 .5 1.4.2 2.4.1 2.7.6.7 1 1.6 1 2.7 0 3.9-2.4 4.8-4.6 5 .4.3.7.9.7 1.9v2.8c0 .3.2.6.7.5A10.2 10.2 0 0 0 12 1.8Z" /></svg>);
+const IApple = () => (<svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16.4 12.7c0-2.4 2-3.6 2.1-3.6-1.1-1.7-2.9-1.9-3.6-1.9-1.5-.2-3 .9-3.7.9-.8 0-2-.9-3.2-.8-1.7 0-3.2 1-4 2.4-1.7 3-.4 7.4 1.2 9.8.8 1.2 1.8 2.5 3 2.4 1.2 0 1.7-.8 3.2-.8s1.9.8 3.2.8c1.3 0 2.1-1.2 2.9-2.4.9-1.3 1.3-2.6 1.3-2.7-.1 0-2.4-.9-2.4-3.6ZM14 5.4c.7-.8 1.1-2 1-3.1-1 0-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.6 2.9-1.4Z" /></svg>);
+const IQQ = () => (<svg className="h-[18px] w-[18px]" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 2.2c-3.5 0-5.9 2.7-5.9 6.5 0 1.3-.6 2.4-1.2 3.8-.7 1.6-1.1 2.8-.6 3.2.4.3 1.2 0 2-.6.3 1.2 1 2.3 1.9 3.1-.8.4-1.4 1-1.4 1.7 0 1.1 1.6 1.9 3.7 1.9h3c2.1 0 3.7-.8 3.7-1.9 0-.7-.6-1.3-1.4-1.7.9-.8 1.6-1.9 1.9-3.1.8.6 1.6.9 2 .6.5-.4.1-1.6-.6-3.2-.6-1.4-1.2-2.5-1.2-3.8 0-3.8-2.4-6.5-5.9-6.5Z" fill="#12B7F5" /><ellipse cx="12" cy="14.6" rx="3.9" ry="4.4" fill="#fff" /><circle cx="10.5" cy="8.2" r=".5" fill="#1a1a1a" /><circle cx="13.5" cy="8.2" r=".5" fill="#1a1a1a" /><path d="M7.6 10.6c1.3.7 2.7 1 4.4 1s3.1-.3 4.4-1v1.7c-1.3.7-2.7 1-4.4 1s-3.1-.3-4.4-1v-1.7Z" fill="#E64340" /></svg>);
+const IEye = (p) => <S {...p}><path d="M2.5 12S6 5.8 12 5.8 21.5 12 21.5 12 18 18.2 12 18.2 2.5 12 2.5 12Z" /><circle cx="12" cy="12" r="2.8" /></S>;
+const IEyeOff = (p) => <S {...p}><path d="M9.6 6.2A8.9 8.9 0 0 1 12 5.8c6 0 9.5 6.2 9.5 6.2a17 17 0 0 1-3.3 4.1M6.3 8A17 17 0 0 0 2.5 12S6 18.2 12 18.2c1.4 0 2.6-.3 3.7-.8" strokeLinecap="round" /><path d="M10 10a2.8 2.8 0 0 0 4 4M3.5 3.5l17 17" strokeLinecap="round" /></S>;
+const IAlert = ({ className = "h-3.5 w-3.5" }) => <S className={className} sw={2}><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5M12 16.2v.2" strokeLinecap="round" /></S>;
+const ICheck = ({ className = "h-3 w-3" }) => <S className={className} sw={3.2}><path d="m5 12.5 4.5 4.5L19 7" strokeLinecap="round" strokeLinejoin="round" /></S>;
+const ISpin = ({ className = "h-4 w-4" }) => (<svg className={className + " animate-spin"} viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" strokeWidth="2.4" opacity=".25" /><path d="M21 12a9 9 0 0 0-9-9" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>);
+const IArrow = (p) => <S {...p} sw={1.8}><path d="M5 12h14M13 6l6 6-6 6" strokeLinecap="round" strokeLinejoin="round" /></S>;
+const ISpark = (p) => <S {...p} sw={1.5}><path d="M12 3.5 13.7 9l5.5 1.7-5.5 1.7L12 18l-1.7-5.6L4.8 10.7 10.3 9 12 3.5Z" strokeLinejoin="round" /></S>;
+const IT2V = ({ className = "h-5 w-5" }) => <S className={className} sw={1.6}><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h7A2.5 2.5 0 0 1 16 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-7A2.5 2.5 0 0 1 4 17.5v-11Z" /><path d="M7.5 9h5M7.5 12.5h3" strokeLinecap="round" /><path d="m18.6 3.6.6 2.2 2.2.6-2.2.6-.6 2.2-.6-2.2-2.2-.6 2.2-.6.6-2.2Z" /></S>;
+const II2V = ({ className = "h-5 w-5" }) => <S className={className} sw={1.6}><rect x="3.5" y="4.5" width="17" height="15" rx="2.5" /><circle cx="9" cy="10" r="1.6" /><path d="m4.5 18 4.6-4.6a1.8 1.8 0 0 1 2.5 0L15.5 17m0 0 1.4-1.4a1.8 1.8 0 0 1 2.5 0l1.1 1.1" strokeLinecap="round" /></S>;
+const IEditV = ({ className = "h-5 w-5" }) => <S className={className} sw={1.6}><circle cx="6.5" cy="6.5" r="2.5" /><circle cx="6.5" cy="17.5" r="2.5" /><path d="M8.7 8.2 20 18.5M20 5.5 8.7 15.8" strokeLinecap="round" /></S>;
+const IConcat = ({ className = "h-5 w-5" }) => <S className={className} sw={1.6}><rect x="2.5" y="7" width="7" height="10" rx="1.5" /><rect x="14.5" y="7" width="7" height="10" rx="1.5" /><path d="M10.2 12h3.6m0 0-1.4-1.4M13.8 12l-1.4 1.4" strokeLinecap="round" /></S>;
+const IScript = ({ className = "h-[18px] w-[18px]" }) => <S className={className} sw={1.6}><path d="M6 3.5h9.5L19 7v13.5H6A1.5 1.5 0 0 1 4.5 19V5A1.5 1.5 0 0 1 6 3.5Z" /><path d="M15 3.5V7h4" /><path d="M8 11h7M8 14.5h7M8 18h4" strokeLinecap="round" /></S>;
+const IChars = ({ className = "h-[18px] w-[18px]" }) => <S className={className} sw={1.6}><circle cx="9" cy="8" r="3.2" /><path d="M3.5 19.5c.7-2.9 2.9-4.6 5.5-4.6 1 0 1.9.2 2.7.7" strokeLinecap="round" /><circle cx="16.8" cy="9.5" r="2.5" /><path d="M14.8 14.9c.6-.2 1.3-.4 2-.4 2.4 0 4.3 1.6 5 4" strokeLinecap="round" /></S>;
+const IBoard = ({ className = "h-[18px] w-[18px]" }) => <S className={className} sw={1.6}><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="M3.5 9.5h17M9 9.5v10M15 4.5v5" opacity=".55" /><path d="m11.6 12.8.9 1.6 1.6.9-1.6.9-.9 1.6-.9-1.6-1.6-.9 1.6-.9.9-1.6Z" /></S>;
+const IMic = ({ className = "h-[18px] w-[18px]" }) => <S className={className} sw={1.6}><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M9 21h6" strokeLinecap="round" /></S>;
+const IFilm = ({ className = "h-[18px] w-[18px]" }) => <S className={className} sw={1.6}><rect x="2.5" y="6" width="13" height="12" rx="2.5" /><path d="m15.5 12 6-3.5v7l-6-3.5Z" /></S>;
+const IExport = ({ className = "h-[18px] w-[18px]" }) => <S className={className} sw={1.6}><path d="M12 3.5v11m0 0 4-4m-4 4-4-4" strokeLinecap="round" /><path d="M4.5 16v2.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V16" strokeLinecap="round" /></S>;
+const IUser = (p) => <S {...p}><circle cx="12" cy="8.5" r="3.5" /><path d="M5 20c.8-3.2 3.5-5 7-5s6.2 1.8 7 5" strokeLinecap="round" /></S>;
+const ILogout = (p) => <S {...p}><path d="M14 5.5H7.5A2.5 2.5 0 0 0 5 8v8a2.5 2.5 0 0 0 2.5 2.5H14" strokeLinecap="round" /><path d="M17.5 8.5 21 12l-3.5 3.5M10.5 12H21" strokeLinecap="round" /></S>;
+const IMenu = (p) => <S {...p} sw={1.8}><path d="M4 7h16M4 12h16M4 17h16" strokeLinecap="round" /></S>;
+const IPlus = (p) => <S {...p} sw={2}><path d="M12 5v14M5 12h14" strokeLinecap="round" /></S>;
+const ILock = ({ className = "h-3.5 w-3.5" }) => <S className={className}><rect x="5" y="10.5" width="14" height="9.5" rx="2" /><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" /></S>;
+const IUnlock = ({ className = "h-3.5 w-3.5" }) => <S className={className}><rect x="5" y="10.5" width="14" height="9.5" rx="2" /><path d="M8 10.5V8a4 4 0 0 1 7.5-1.9" /></S>;
+const ITrash = ({ className = "h-3.5 w-3.5" }) => <S className={className}><path d="M4.5 7h15M9.5 7V4.8h5V7M6.5 7l.8 12.2a1.8 1.8 0 0 0 1.8 1.7h5.8a1.8 1.8 0 0 0 1.8-1.7L17.5 7" strokeLinecap="round" /></S>;
+const IPencil = ({ className = "h-3.5 w-3.5" }) => <S className={className}><path d="M4.5 19.5h4L19 9a2.5 2.5 0 0 0-3.5-3.5L5 16v3.5Z" /></S>;
+const IPlay = ({ className = "h-4 w-4" }) => (<svg className={className} viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.6a1 1 0 0 1 1.53-.85l8.2 5.1a1 1 0 0 1 0 1.7l-8.2 5.1A1 1 0 0 1 8 15.8V5.6Z" fill="currentColor" /></svg>);
+const IPause = ({ className = "h-4 w-4" }) => (<svg className={className} viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="5" width="3.6" height="14" rx="1.2" fill="currentColor" /><rect x="13.4" y="5" width="3.6" height="14" rx="1.2" fill="currentColor" /></svg>);
+const IStop = ({ className = "h-3.5 w-3.5" }) => (<svg className={className} viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" /></svg>);
+const ISpeaker = (p) => <S {...p}><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4Z" /><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11" strokeLinecap="round" /></S>;
+const IMute = (p) => <S {...p}><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5H4Z" /><path d="m16 9.5 5 5m0-5-5 5" strokeLinecap="round" /></S>;
+const IUpload = (p) => <S {...p}><path d="M12 16V4.5m0 0L8 8.5m4-4 4 4" strokeLinecap="round" /><path d="M4.5 15v3.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V15" strokeLinecap="round" /></S>;
+const IDownload = (p) => <S {...p}><path d="M12 4v11.5m0 0 4-4m-4 4-4-4" strokeLinecap="round" /><path d="M4.5 15v3.5a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2V15" strokeLinecap="round" /></S>;
+const IGrip = (p) => <S {...p} sw={2.6}><path d="M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01" strokeLinecap="round" /></S>;
+const IX = (p) => <S {...p} sw={1.9}><path d="M6 6l12 12M18 6 6 18" strokeLinecap="round" /></S>;
+const IUndo = (p) => <S {...p}><path d="M4 9h9.5a5.5 5.5 0 0 1 0 11H8" strokeLinecap="round" /><path d="M7.5 5.5 4 9l3.5 3.5" strokeLinecap="round" /></S>;
+const IRedo = (p) => <S {...p}><path d="M20 9h-9.5a5.5 5.5 0 0 0 0 11H16" strokeLinecap="round" /><path d="M16.5 5.5 20 9l-3.5 3.5" strokeLinecap="round" /></S>;
+const IGear = (p) => <S {...p}><circle cx="12" cy="12" r="3" /><path d="M12 2.8v2.4M12 18.8v2.4M4.5 7.5l2 1.2M17.5 15.3l2 1.2M4.5 16.5l2-1.2M17.5 8.7l2-1.2" strokeLinecap="round" /></S>;
+const ISearch = (p) => <S {...p}><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" strokeLinecap="round" /></S>;
+const IClock = (p) => <S {...p}><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" strokeLinecap="round" /></S>;
+const ISplit = (p) => <S {...p}><path d="M12 4v16" strokeLinecap="round" /><path d="M6 8H3.5v8H6M18 8h2.5v8H18" strokeLinecap="round" /></S>;
+const IWand = (p) => <S {...p}><path d="m5 19 9-9M15.5 4.5l1 2.5 2.5 1-2.5 1-1 2.5-1-2.5-2.5-1 2.5-1 1-2.5Z" strokeLinecap="round" strokeLinejoin="round" /></S>;
+const IDice = (p) => <S {...p}><rect x="4" y="4" width="16" height="16" rx="3" /><path d="M9 9h.01M15 15h.01M12 12h.01" strokeLinecap="round" strokeWidth="2.4" /></S>;
+
+const inputCls = "h-10 w-full rounded-lg border border-white/10 bg-white/[0.03] px-3 text-[13px] text-zinc-100 placeholder:text-zinc-600 outline-none transition-all focus:border-violet-500/70 focus:ring-2 focus:ring-violet-500/15";
+const selectCls = "h-10 w-full cursor-pointer appearance-none rounded-lg border border-white/10 bg-white/[0.03] px-3 text-[13px] text-zinc-200 outline-none transition-all focus:border-violet-500/70 focus:ring-2 focus:ring-violet-500/15";
+const taCls = "w-full resize-y rounded-lg border border-white/10 bg-white/[0.03] p-3 text-[13px] leading-6 text-zinc-100 placeholder:text-zinc-600 outline-none transition-all focus:border-violet-500/70 focus:ring-2 focus:ring-violet-500/15";
+const btnP = "inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-violet-400/20 bg-gradient-to-r from-violet-500 to-purple-600 px-3.5 text-[13px] font-medium text-white shadow-[0_8px_24px_-12px_rgba(139,92,246,0.85)] transition-all hover:from-violet-400 hover:to-purple-500 active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40";
+const btnG = "inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-3.5 text-[13px] font-medium text-zinc-300 transition-all hover:border-white/20 hover:bg-white/[0.07] hover:text-white active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40";
+const btnD = "inline-flex h-9 cursor-pointer items-center justify-center gap-1.5 rounded-lg border border-red-400/30 bg-gradient-to-r from-red-500 to-rose-600 px-3.5 text-[13px] font-medium text-white shadow-[0_8px_24px_-12px_rgba(244,63,94,0.85)] transition-all hover:from-red-400 hover:to-rose-500 active:translate-y-px";
+const btnI = "flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border border-white/10 bg-white/[0.03] text-zinc-400 transition-all hover:border-white/20 hover:text-white active:translate-y-px disabled:cursor-not-allowed disabled:opacity-35";
+const chip = (a) => "cursor-pointer rounded-full border px-3 py-1.5 text-[12.5px] transition-all active:translate-y-px " + (a ? "border-violet-400/50 bg-violet-500/15 text-violet-200" : "border-white/10 bg-white/[0.03] text-zinc-400 hover:border-white/20 hover:text-zinc-200");
+
+function Button({ children, loading, disabled, type = "button", className = "", ...rest }) {
+  const off = disabled || loading;
+  return (
+    <button type={type} disabled={off} {...rest}
+      className={"relative inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl px-4 text-[14px] font-medium transition-all " +
+        (off ? "cursor-not-allowed border border-white/[0.06] bg-white/[0.04] text-white/25" : "cursor-pointer border border-violet-400/20 bg-gradient-to-r from-violet-500 to-purple-600 text-white hover:from-violet-400 hover:to-purple-500 active:translate-y-px") + " " + className}>
+      {loading && <ISpin className="h-4 w-4" />}<span>{children}</span>
+    </button>
+  );
+}
+function Field({ id, label, type = "text", value, error, placeholder, autoComplete, hint, trailing, onChange, onBlur }) {
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-baseline justify-between">
+        <label htmlFor={id} className="block text-[13px] font-medium text-zinc-300">{label}</label>{hint}
+      </div>
+      <div className="relative">
+        <input id={id} type={type} value={value} placeholder={placeholder} autoComplete={autoComplete} onChange={(e) => onChange(e.target.value)} onBlur={onBlur}
+          className={"h-11 w-full rounded-xl border bg-white/[0.03] px-3.5 text-[14px] text-zinc-100 placeholder:text-zinc-600 outline-none transition-all " + (trailing ? "pr-11 " : "") + (error ? "border-red-500/60 focus:ring-2 focus:ring-red-500/15" : "border-white/10 hover:border-white/20 focus:border-violet-500/70 focus:ring-2 focus:ring-violet-500/15")} />
+        {trailing && <div className="absolute right-1.5 top-1/2 -translate-y-1/2">{trailing}</div>}
+      </div>
+      {error && <p className="flex items-center gap-1.5 text-[12px] text-red-400"><IAlert />{error}</p>}
+    </div>
+  );
+}
+function PwdField(props) {
+  const [show, setShow] = useState(false);
+  return <Field {...props} type={show ? "text" : "password"} trailing={
+    <button type="button" onClick={() => setShow((v) => !v)} aria-label={show ? "隐藏密码" : "显示密码"} className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-300">{show ? <IEyeOff /> : <IEye />}</button>} />;
+}
+function Check({ checked, onChange, children, id }) {
+  return (
+    <label htmlFor={id} className="group flex cursor-pointer items-start gap-2.5 select-none">
+      <span className="relative mt-px flex h-[18px] w-[18px] shrink-0 items-center justify-center">
+        <input id={id} type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} className="peer absolute h-full w-full cursor-pointer appearance-none rounded-[6px] border border-white/15 bg-white/[0.04] checked:border-violet-400/60 checked:bg-violet-500" />
+        <span className="pointer-events-none relative text-white opacity-0 peer-checked:opacity-100"><ICheck /></span>
+      </span>
+      <span className="text-[13px] leading-[18px] text-zinc-400 group-hover:text-zinc-300">{children}</span>
+    </label>
+  );
+}
+function Divider({ text }) {
+  return (<div className="flex items-center gap-3"><span className="h-px flex-1 bg-gradient-to-r from-transparent to-white/10" /><span className="shrink-0 text-[12px] text-zinc-600">{text}</span><span className="h-px flex-1 bg-gradient-to-l from-transparent to-white/10" /></div>);
+}
+function SocialGroup({ loadingKey, onSocial }) {
+  const icons = { google: <IGoogle />, github: <IGitHub />, apple: <IApple />, qq: <IQQ /> };
+  return (
+    <div className="flex gap-2">
+      {SOCIAL.map((p) => (
+        <button key={p.key} type="button" onClick={() => onSocial(p.key)} disabled={Boolean(loadingKey) && loadingKey !== p.key}
+          className="flex h-11 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.03] text-[13px] font-medium text-zinc-200 transition-all hover:border-white/20 hover:bg-white/[0.07] active:translate-y-px disabled:cursor-not-allowed disabled:opacity-40">
+          {loadingKey === p.key ? <ISpin className="h-[18px] w-[18px] text-violet-300" /> : icons[p.key]}
+          <span className="hidden sm:inline">{p.label}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+function Brand({ size = "md" }) {
+  return (
+    <div className="flex items-center gap-2.5">
+      <span className={(size === "lg" ? "h-10 w-10 rounded-xl" : "h-8 w-8 rounded-[10px]") + " flex items-center justify-center border border-white/15 bg-gradient-to-br from-violet-500 to-purple-700 text-white"}><ILogo className={size === "lg" ? "h-6 w-6" : "h-5 w-5"} /></span>
+      <span className={(size === "lg" ? "text-[19px]" : "text-[16px]") + " font-semibold tracking-tight text-white"}>VidFlow{size === "lg" && <span className="ml-2 align-middle text-[11px] font-normal text-zinc-500">AI 漫剧创作</span>}</span>
+    </div>
+  );
+}
+function Label({ children, className = "" }) { return <p className={"mb-2 text-[13px] font-medium text-zinc-300 " + className}>{children}</p>; }
+function Panel({ title, desc, icon, actions, children }) {
+  return (
+    <section className="animate-fade-up rounded-xl border border-white/[0.08] bg-[#0C0C0F]/80 p-5 shadow-[0_30px_80px_-40px_rgba(0,0,0,0.9)] backdrop-blur-xl sm:p-6">
+      <header className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          {icon && <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-violet-400/20 bg-violet-500/10 text-violet-300">{icon}</span>}
+          <div><h3 className="text-[16px] font-semibold tracking-tight text-white">{title}</h3>{desc && <p className="mt-0.5 text-[12.5px] leading-5 text-zinc-500">{desc}</p>}</div>
+        </div>
+        {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      </header>
+      {children}
+    </section>
+  );
+}
+function Modal({ title, onClose, children, wide }) {
+  useEffect(() => { const h = (e) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", h); return () => window.removeEventListener("keydown", h); }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-[60] flex items-center justify-center p-4">
+      <div className="absolute inset-0 bg-black/70 backdrop-blur-sm" onClick={onClose} />
+      <div className={"animate-fade-up vf-scroll relative max-h-[86vh] w-full overflow-y-auto rounded-xl border border-white/10 bg-[#0E0E12] p-6 " + (wide ? "max-w-[620px]" : "max-w-[480px]")}>
+        <div className="mb-5 flex items-center justify-between"><h3 className="text-[16px] font-semibold text-white">{title}</h3><button type="button" onClick={onClose} className={btnI} aria-label="关闭"><IX /></button></div>
+        {children}
+      </div>
+    </div>
+  );
+}
+function ConfirmDialog({ open, text, onConfirm, onCancel }) {
+  useEffect(() => {
+    if (!open) return;
+    const h = (e) => { if (e.key === "Escape") onCancel(); };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [open, onCancel]);
+  if (!open) return null;
+  return (
+    <div className="fixed inset-0 z-[90] flex items-center justify-center p-4" role="dialog" aria-modal="true">
+      <div className="absolute inset-0 bg-black/75" onClick={onCancel} />
+      <div className="animate-fade-up relative w-full max-w-[380px] rounded-xl border border-red-500/25 bg-[#121016] p-5 shadow-[0_40px_100px_-30px_rgba(0,0,0,1)]">
+        <div className="mb-3 flex items-start gap-2.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-red-500/30 bg-red-500/10 text-red-300"><IAlert className="h-4 w-4" /></span>
+          <h3 className="pt-1.5 text-[15px] font-semibold leading-6 text-white">{text}</h3>
+        </div>
+        <p className="mb-4 pl-[46px] text-[12.5px] leading-5 text-zinc-500">清空后可用顶部撤销按钮恢复。</p>
+        <div className="flex justify-end gap-2">
+          <button type="button" autoFocus className={btnG} onClick={onCancel}>取消</button>
+          <button type="button" className={btnD} onClick={onConfirm}><ITrash className="h-3.5 w-3.5" />确定清空</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+function Slider({ label, value, min, max, step, onChange, suffix = "" }) {
+  return (
+    <div>
+      <div className="mb-1 flex items-center justify-between"><span className="text-[12px] text-zinc-400">{label}</span><span className="font-mono text-[12px] text-violet-300">{value}{suffix}</span></div>
+      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} className="vf-range w-full" aria-label={label} />
+    </div>
+  );
+}
+function Toggle({ label, on, onClick }) {
+  return (
+    <button type="button" onClick={onClick} className="flex w-full cursor-pointer items-center justify-between text-[13px] text-zinc-300">
+      {label}<span className={"relative h-5 w-9 rounded-full transition-colors " + (on ? "bg-violet-500" : "bg-white/15")}><span className={"absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all " + (on ? "left-[18px]" : "left-0.5")} /></span>
+    </button>
+  );
+}
+function UploadZone({ accept, multiple, label, hint, onFiles, compact }) {
+  const ref = useRef(null);
+  const [over, setOver] = useState(false);
+  return (
+    <div role="button" tabIndex={0} onClick={() => ref.current && ref.current.click()} onKeyDown={(e) => { if (e.key === "Enter" && ref.current) ref.current.click(); }}
+      onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
+      onDrop={(e) => { e.preventDefault(); setOver(false); const f = Array.from(e.dataTransfer.files || []); if (f.length) onFiles(multiple ? f : f.slice(0, 1)); }}
+      className={"flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border border-dashed text-center transition-all " + (over ? "border-violet-400/60 bg-violet-500/[0.08]" : "border-white/15 bg-white/[0.02] hover:border-violet-400/40") + (compact ? " px-4 py-5" : " px-6 py-9")}>
+      <span className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/[0.05] text-violet-300"><IUpload /></span>
+      <p className="text-[13px] font-medium text-zinc-300">{label}</p>
+      {hint && <p className="max-w-[320px] text-[12px] leading-4 text-zinc-600">{hint}</p>}
+      <input ref={ref} type="file" accept={accept} multiple={multiple} className="hidden" onChange={(e) => { const f = Array.from(e.target.files || []); if (f.length) onFiles(multiple ? f : f.slice(0, 1)); e.target.value = ""; }} />
+    </div>
+  );
+}
+function Placeholder({ label }) {
+  return (
+    <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/10 bg-white/[0.02] text-zinc-600" style={{ aspectRatio: "16 / 9", maxHeight: 240 }}>
+      <span className="flex h-10 w-10 items-center justify-center rounded-full border border-white/10 bg-white/[0.04] text-violet-300/60"><IPlay className="h-3.5 w-3.5" /></span>
+      <p className="text-[12.5px]">{label}将在这里展示</p>
+    </div>
+  );
+}
+function Toast({ toast, onUndo }) {
+  if (!toast) return null;
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-8 z-[70] flex justify-center px-4">
+      <div className={"animate-fade-up pointer-events-auto flex max-w-[460px] items-start gap-2.5 rounded-xl border px-4 py-3 text-[13px] backdrop-blur-xl " + (toast.type === "error" ? "border-red-500/25 bg-red-950/70 text-red-200" : "border-white/10 bg-[#111114]/95 text-zinc-200")} role="status">
+        <span className={toast.type === "error" ? "mt-px text-red-400" : "mt-px text-violet-300"}>{toast.type === "error" ? <IAlert className="h-4 w-4" /> : <ISpark className="h-4 w-4" />}</span>
+        <span className="leading-5">{toast.message}</span>
+        {toast.undo && <button type="button" onClick={onUndo} className="ml-1 shrink-0 cursor-pointer rounded-md border border-violet-400/40 bg-violet-500/15 px-2 py-0.5 text-[12px] text-violet-200 hover:bg-violet-500/25">撤销</button>}
+      </div>
+    </div>
+  );
+}
+
+const SPEECH_FALLBACK = { playingKey: null, speak: function () {}, speakSequence: function () {}, speakRaw: function () {}, stop: function () {}, muted: false, setMuted: function () {}, supported: false };
+const SpeechCtx = createContext(SPEECH_FALLBACK);
+const useSpeech = () => useContext(SpeechCtx) || SPEECH_FALLBACK;
+function zhVoice() {
+  try {
+    const vs = window.speechSynthesis.getVoices() || [];
+    return vs.find((v) => /^zh[-_]CN/i.test(v.lang)) || vs.find((v) => /^zh/i.test(v.lang)) || null;
+  } catch (e) { return null; }
+}
+function SpeechProvider({ children, notify }) {
+  const supported = typeof window !== "undefined" && "speechSynthesis" in window;
+  const [playingKey, setPlayingKey] = useState(null);
+  const [muted, setMuted] = useState(false);
+  const sess = useRef(0);
+  const gap = useRef(null);
+  const mutedRef = useRef(false);
+  mutedRef.current = muted;
+
+  const stop = useCallback(() => {
+    sess.current += 1;
+    if (gap.current) clearTimeout(gap.current);
+    if (supported) { try { window.speechSynthesis.cancel(); } catch (e) {} }
+    setPlayingKey(null);
+  }, [supported]);
+
+  useEffect(() => () => { sess.current += 1; if (gap.current) clearTimeout(gap.current); if (supported) { try { window.speechSynthesis.cancel(); } catch (e) {} } }, [supported]);
+  useEffect(() => {
+    if (!supported) return;
+    const warm = () => { try { window.speechSynthesis.getVoices(); } catch (e) {} };
+    warm();
+    if (window.speechSynthesis.addEventListener) window.speechSynthesis.addEventListener("voiceschanged", warm);
+    return () => { if (window.speechSynthesis.removeEventListener) window.speechSynthesis.removeEventListener("voiceschanged", warm); };
+  }, [supported]);
+  useEffect(() => { if (muted) stop(); }, [muted, stop]);
+
+  const mk = (text, o) => {
+    const u = new SpeechSynthesisUtterance(String(text).trim());
+    u.lang = "zh-CN"; u.pitch = (o && o.pitch) || 1; u.rate = (o && o.rate) || 1;
+    const v = zhVoice(); if (v) u.voice = v;
+    return u;
+  };
+  const speak = useCallback((key, text, o) => {
+    if (mutedRef.current) { notify("声音已静音，点击顶部喇叭开启", "error"); return; }
+    if (!supported) { notify("当前浏览器不支持语音合成", "error"); return; }
+    if (playingKey === key) { stop(); return; }
+    const c = String(text || "").trim();
+    if (!c) { notify("没有可朗读的内容", "error"); return; }
+    stop();
+    const s = sess.current;
+    const u = mk(c, o);
+    u.onend = () => { if (sess.current === s) setPlayingKey(null); };
+    u.onerror = () => { if (sess.current === s) setPlayingKey(null); };
+    setPlayingKey(key);
+    setTimeout(() => { if (sess.current === s) { try { window.speechSynthesis.speak(u); } catch (e) { setPlayingKey(null); } } }, 60);
+  }, [supported, playingKey, stop, notify]);
+
+  const speakSequence = useCallback((key, items, ms) => {
+    if (mutedRef.current) { notify("声音已静音，点击顶部喇叭开启", "error"); return; }
+    if (!supported) { notify("当前浏览器不支持语音合成", "error"); return; }
+    if (playingKey === key) { stop(); return; }
+    const list = (items || []).filter((x) => String(x.text || "").trim());
+    if (!list.length) { notify("没有可朗读的台词", "error"); return; }
+    stop();
+    const s = sess.current;
+    setPlayingKey(key);
+    let i = 0;
+    const next = () => {
+      if (sess.current !== s) return;
+      if (i >= list.length) { setPlayingKey(null); return; }
+      const it = list[i++];
+      const u = mk(it.text, it);
+      u.onend = () => { if (sess.current === s) gap.current = setTimeout(next, ms || 600); };
+      u.onerror = () => { if (sess.current === s) setPlayingKey(null); };
+      try { window.speechSynthesis.speak(u); } catch (e) { setPlayingKey(null); }
+    };
+    setTimeout(() => { if (sess.current === s) next(); }, 60);
+  }, [supported, playingKey, stop, notify]);
+
+  const speakRaw = useCallback((text, o) => {
+    if (mutedRef.current || !supported) return;
+    const c = String(text || "").trim();
+    if (!c) return;
+    try { window.speechSynthesis.speak(mk(c, o)); } catch (e) {}
+  }, [supported]);
+
+  const value = useMemo(() => ({ playingKey: playingKey, speak: speak, speakSequence: speakSequence, speakRaw: speakRaw, stop: stop, muted: muted, setMuted: setMuted, supported: supported }), [playingKey, speak, speakSequence, speakRaw, stop, muted, supported]);
+  return <SpeechCtx.Provider value={value}>{children}</SpeechCtx.Provider>;
+}
+
+const TIMES = ["深夜", "雨夜", "夜色", "夜", "清晨", "黎明", "黄昏", "傍晚", "午后", "白天", "晨", "月"];
+const PLACES = ["长街", "青石板", "城楼", "巷口", "屋檐", "古城", "教学楼", "走廊", "操场", "街", "巷", "楼", "山", "屋", "院", "城", "殿", "桥", "林", "海", "室", "房", "门", "寺", "塔", "府", "宫", "村", "校", "园"];
+const STOPW = ["自己", "他们", "我们", "你们", "这时", "于是", "但是", "可是", "然而", "忽然", "突然", "远处", "两人", "所有", "一个", "什么", "怎么", "因为", "所以", "如果", "已经", "还是", "只是", "就是", "不是", "这个", "那个", "一起", "起来", "出来", "过来", "下来", "回来", "进去", "过去", "窗外", "晚自习"];
+const BADCH = "的了在是把被和与就都也很还又才只从向对为着过一二三四五六七八九十上下里中前后左右";
+const STYLE = { 玄幻: { bias: "远景", pace: 1 }, 都市: { bias: "中景", pace: 1.15 }, 古风: { bias: "远景", pace: 0.9 }, 悬疑: { bias: "特写", pace: 1.3 }, 校园: { bias: "中景", pace: 1.1 } };
+const okName = (n) => Boolean(n) && !Array.prototype.some.call(n, (c) => BADCH.indexOf(c) >= 0);
+const inStop = (n) => STOPW.indexOf(n) >= 0;
+
+function sentences(text) {
+  const t = String(text || "").replace(/\r/g, "");
+  const out = []; let buf = ""; let depth = 0; let i = 0;
+  while (i < t.length) {
+    const ch = t[i];
+    if ("「“『".indexOf(ch) >= 0) depth += 1;
+    if ("」”』".indexOf(ch) >= 0) depth = Math.max(0, depth - 1);
+    buf += ch;
+    if (depth === 0 && ("。！？!?…".indexOf(ch) >= 0 || ch === "\n")) {
+      const rest = t.slice(i + 1);
+      const m = rest.match(/^[\u4e00-\u9fa5]{2,6}(?:说道|说|道|问道|问|答|喊|低语|沉声|轻声)[。.]?/);
+      if (m) { buf += m[0]; i += m[0].length; }
+      const s = buf.trim(); if (s) out.push(s);
+      buf = "";
+    }
+    i += 1;
+  }
+  if (buf.trim()) out.push(buf.trim());
+  return out;
+}
+function candidates(text) {
+  const c = {}; const re = /(?:^|[。！？\n，；：])\s*([\u4e00-\u9fa5]{2,4})/g; let m;
+  while ((m = re.exec(text))) {
+    const run = m[1];
+    for (let L = 2; L <= 4; L++) {
+      if (run.length >= L) { const n = run.slice(0, L); if (okName(n) && !inStop(n)) c[n] = (c[n] || 0) + 1; }
+    }
+  }
+  return c;
+}
+function findRoles(text) {
+  const cand = candidates(text); const score = {};
+  Object.keys(cand).forEach((n) => { if (cand[n] >= 2) score[n] = (score[n] || 0) + cand[n]; });
+  const bump = (re) => { let m; while ((m = re.exec(text))) { const run = m[1]; for (let L = 2; L <= 4; L++) { if (run.length >= L) { const n = run.slice(0, L); if (okName(n) && !inStop(n) && (cand[n] || 0) >= 1) score[n] = (score[n] || 0) + 3; } } } };
+  bump(/([\u4e00-\u9fa5]{2,4})(?:说道|说|道|问道|问|答|喊|低语|沉声|轻声)/g);
+  bump(/([\u4e00-\u9fa5]{2,4})[：:]/g);
+  const items = Object.keys(score).map((k) => [k, score[k]]).sort((a, b) => b[1] - a[1] || b[0].length - a[0].length);
+  const keep = [];
+  items.forEach((it) => { if (!keep.some((k) => k !== it[0] && k.indexOf(it[0]) >= 0)) keep.push(it[0]); });
+  return keep.slice(0, 8);
+}
+const QUOTE = /[「“『"]([^」”』"]{2,80})[」”』"]/;
+const SPEAKV = /([\u4e00-\u9fa5]{2,6})(?:说道|说|道|问道|问|答|喊|低语|沉声|轻声)/;
+const COLON = /^([\u4e00-\u9fa5]{2,6})[：:]/;
+function unitsOf(text, roles) {
+  const units = []; let last = "";
+  const sorted = roles.slice().sort((a, b) => b.length - a.length);
+  sentences(text).forEach((s) => {
+    const q = s.match(QUOTE);
+    if (q) {
+      const at = s.indexOf(q[0]); const head = s.slice(0, at); const tail = s.slice(at + q[0].length);
+      const sp = tail.match(SPEAKV) || head.match(SPEAKV);
+      let role = sp && roles.indexOf(sp[1]) >= 0 ? sp[1] : "";
+      if (!role) role = sorted.find((n) => head.indexOf(n) >= 0) || (sp ? sp[1] : last);
+      last = role || last;
+      units.push({ kind: "line", role: role, text: q[1].replace(/[。\s]+$/, ""), raw: s });
+      return;
+    }
+    const m = s.match(COLON);
+    if (m) { last = m[1]; units.push({ kind: "line", role: m[1], text: s.slice(m[0].length).trim(), raw: s }); return; }
+    const hit = sorted.find((n) => s.indexOf(n) >= 0);
+    if (hit) last = hit;
+    units.push({ kind: "action", role: "", text: s.replace(/[。\s]+$/, ""), raw: s });
+  });
+  return units;
+}
+function sigOf(t, roles) {
+  let clean = t;
+  roles.slice().sort((a, b) => b.length - a.length).forEach((r) => { clean = clean.split(r).join(""); });
+  return [TIMES.find((w) => clean.indexOf(w) >= 0) || "", PLACES.find((w) => clean.indexOf(w) >= 0) || ""];
+}
+function scenesOf(units, roles, maxScenes) {
+  const raw = []; let cur = null; let lastPlace = null;
+  units.forEach((u) => {
+    const sg = sigOf(u.raw, roles);
+    if (!cur || (sg[1] && sg[1] !== lastPlace && cur.units.length >= 3)) {
+      cur = { time: sg[0], place: sg[1], units: [] }; raw.push(cur);
+      if (sg[1]) lastPlace = sg[1];
+    }
+    if (sg[0] && !cur.time) cur.time = sg[0];
+    cur.units.push(u);
+  });
+  const merged = [];
+  raw.forEach((s) => { if (merged.length && s.units.length < 2) merged[merged.length - 1].units = merged[merged.length - 1].units.concat(s.units); else merged.push(s); });
+  let guard = 0;
+  while (merged.length > maxScenes && merged.length > 1 && guard++ < 40) {
+    let idx = 0; let best = Infinity;
+    for (let i = 0; i < merged.length - 1; i++) { const v = merged[i].units.length + merged[i + 1].units.length; if (v < best) { best = v; idx = i; } }
+    merged[idx].units = merged[idx].units.concat(merged[idx + 1].units);
+    merged.splice(idx + 1, 1);
+  }
+  return merged;
+}
+function shotType(t, bias) {
+  const s = String(t || "");
+  if (/特写|睫毛|瞳孔|指尖|唇|泪|眼神|痣|绷带|血|错题本/.test(s)) return "特写";
+  if (/近景|低头|抬头|神情|攥紧|微笑|皱眉|脸|没有回头|愣住/.test(s)) return "近景";
+  if (/全景|远景|古城|长街|城楼|天际|天空|山|旷野|雨夜|夜色|月|教学楼/.test(s)) return "远景";
+  return bias || "中景";
+}
+function moveOf(t) {
+  const s = String(t || "");
+  if (/推近|推进|推向|缓推/.test(s)) return "推";
+  if (/拉远|拉开|后拉/.test(s)) return "拉";
+  if (/左移|右移|横移|跟随|跟拍|走出|跑过来/.test(s)) return "移";
+  if (/摇|环视|扫过|抬头望/.test(s)) return "摇";
+  return "固定";
+}
+function durOf(line, desc, pace) {
+  const spoken = String(line || "").replace(/^[^：:]{1,12}[：:]/, "").replace(/[（(][^）)]*[）)]/g, "").trim();
+  const base = spoken ? spoken.length : String(desc || "").length / 2;
+  return Math.min(8, Math.max(1.5, Math.round(((2 + base / 5) / (pace || 1)) * 2) / 2));
+}
+const punct = (s) => (/[。！？!?…]$/.test(s) ? s : s + "。");
+function adapt(source, genre, params) {
+  const p = params || {};
+  const density = typeof p.density === "number" ? p.density : 0.5;
+  const maxScenes = p.maxScenes || 5;
+  const target = p.targetSeconds || 0;
+  const roles = findRoles(source);
+  const units = unitsOf(source, roles);
+  if (!units.length) return { roles: [], shots: [] };
+  const scenes = scenesOf(units, roles, maxScenes);
+  const st = STYLE[genre] || STYLE.玄幻;
+  const shots = [];
+  scenes.forEach((sc, si) => {
+    const head = (sc.place || "场景") + " · " + (sc.time || "日");
+    const seq = []; let pending = null; const acts = [];
+    sc.units.forEach((u) => {
+      if (u.kind === "action") {
+        if (pending) { seq.push(pending); pending = null; }
+        acts.push(u.text);
+        pending = { desc: u.text, line: "", roles: roles.filter((r) => u.text.indexOf(r) >= 0) };
+      } else {
+        const lbl = (u.role || "旁白") + "：" + u.text;
+        if (pending && !pending.line && density < 0.6) {
+          pending.line = lbl;
+          if (u.role && pending.roles.indexOf(u.role) < 0) pending.roles = pending.roles.concat([u.role]);
+          seq.push(pending); pending = null;
+        } else {
+          if (pending) { seq.push(pending); pending = null; }
+          const own = acts.filter((a) => u.role && a.indexOf(u.role) >= 0);
+          const ctx = own.length ? own[own.length - 1] : (acts.length ? acts[acts.length - 1] : head);
+          seq.push({ desc: ctx, line: lbl, roles: u.role ? [u.role] : [], close: true });
+        }
+      }
+    });
+    if (pending) seq.push(pending);
+    const clean = [];
+    seq.forEach((sq) => { const prev = clean[clean.length - 1]; if (prev && prev.desc === sq.desc && !sq.line && !prev.line) return; clean.push(sq); });
+    clean.forEach((sq, k) => {
+      const desc = (k === 0 ? head + "，" : "") + sq.desc;
+      shots.push({ scene: si + 1, shot: sq.close ? "近景" : shotType(sq.desc, st.bias), move: moveOf(sq.desc), dur: durOf(sq.line, desc, st.pace), desc: desc, line: sq.line, roles: sq.roles });
+    });
+  });
+  if (target > 0 && shots.length) {
+    const tot = shots.reduce((a, b) => a + b.dur, 0);
+    const k = target / tot;
+    shots.forEach((s) => { s.dur = Math.max(1, Math.min(12, Math.round(s.dur * k * 2) / 2)); });
+  }
+  return { roles: roles, shots: shots };
+}
+function screenplay(title, shots) {
+  const out = [title, ""];
+  const groups = [];
+  shots.forEach((s) => {
+    let g = groups.find((x) => x.scene === s.scene);
+    if (!g) { g = { scene: s.scene, list: [] }; groups.push(g); }
+    g.list.push(s);
+  });
+  groups.forEach((g) => {
+    const first = g.list[0].desc;
+    out.push("场" + g.scene + " · " + (first.indexOf(" · ") >= 0 ? first.split("，")[0] : "场景"));
+    const seen = [];
+    g.list.forEach((s) => {
+      let body = s.desc;
+      if (body.split("，")[0].indexOf(" · ") >= 0) body = body.split("，").slice(1).join("，") || body;
+      if (seen.indexOf(body) < 0) { out.push(punct(body)); seen.push(body); }
+      if (s.line) out.push(punct(s.line));
+    });
+    out.push("");
+  });
+  return out.join("\n").trim();
+}
+
+function extractJson(text) {
+  var raw = String(text == null ? "" : text);
+  var t = raw.trim();
+  if (!t) return "";
+  var tick = String.fromCharCode(96);
+  var fence = tick + tick + tick;
+  var open = t.indexOf(fence);
+  if (open >= 0) {
+    var body = t.slice(open + fence.length);
+    var nl = body.indexOf("\n");
+    var firstBrace = body.indexOf("{");
+    if (nl >= 0 && (firstBrace < 0 || nl < firstBrace)) body = body.slice(nl + 1);
+    var close = body.indexOf(fence);
+    if (close >= 0) body = body.slice(0, close);
+    t = body.trim();
+  }
+  var start = t.indexOf("{");
+  var end = t.lastIndexOf("}");
+  if (start >= 0 && end > start) return t.slice(start, end + 1);
+  var s2 = raw.indexOf("{");
+  var e2 = raw.lastIndexOf("}");
+  if (s2 >= 0 && e2 > s2) return raw.slice(s2, e2 + 1);
+  return "";
+}
+function normalize(payload) {
+  const scenes = payload && Array.isArray(payload.scenes) ? payload.scenes : [];
+  const shots = [];
+  scenes.forEach((sc, si) => {
+    const list = sc && Array.isArray(sc.shots) ? sc.shots : [];
+    list.forEach((sh) => {
+      const desc = String((sh && sh.desc) || "").trim();
+      if (!desc) return;
+      let d = Number(sh.dur);
+      if (!isFinite(d) || d <= 0) d = 3;
+      shots.push({
+        scene: si + 1, shot: SHOTS.indexOf(sh.shot) >= 0 ? sh.shot : "中景", move: MOVES.indexOf(sh.move) >= 0 ? sh.move : "固定",
+        dur: Math.min(30, Math.max(0.5, Math.round(d * 2) / 2)), desc: desc, line: String(sh.line || "").trim(),
+        roles: Array.isArray(sh.roles) ? sh.roles.filter((r) => typeof r === "string") : []
+      });
+    });
+  });
+  return shots;
+}
+async function callLLM(engine, source, genre, params, onDelta, signal) {
+  const base = String(engine.baseUrl || "").replace(/\/+$/, "");
+  const sys = "你是资深漫剧分镜师。把小说改编为竖屏漫剧分镜，只输出JSON。结构:{\"scenes\":[{\"title\":\"场景\",\"shots\":[{\"shot\":\"远景|中景|近景|特写\",\"move\":\"推|拉|摇|移|固定\",\"dur\":秒,\"desc\":\"画面描述\",\"line\":\"角色：台词\",\"roles\":[\"角色\"]}]}]}。前3秒要有钩子，每镜2-6秒，总时长约" + (params.targetSeconds || 30) + "秒，风格:" + genre;
+  const res = await fetch(base + "/chat/completions", {
+    method: "POST", signal: signal,
+    headers: { "Content-Type": "application/json", Authorization: "Bearer " + engine.key },
+    body: JSON.stringify({ model: engine.model, stream: true, temperature: 0.8, messages: [{ role: "system", content: sys }, { role: "user", content: String(source).slice(0, 6000) }] })
+  });
+  if (!res.ok) throw new Error("HTTP " + res.status);
+  if (!res.body || !res.body.getReader) {
+    const j = await res.json();
+    return extractJson((j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content) || "");
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = ""; let acc = "";
+  for (;;) {
+    const r = await reader.read();
+    if (r.done) break;
+    buf += dec.decode(r.value, { stream: true });
+    const lines = buf.split("\n");
+    buf = lines.pop();
+    for (let i = 0; i < lines.length; i++) {
+      const ln = lines[i].trim();
+      if (ln.indexOf("data:") !== 0) continue;
+      const data = ln.slice(5).trim();
+      if (data === "[DONE]") continue;
+      try {
+        const j = JSON.parse(data);
+        const d = (j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content) || "";
+        if (d) { acc += d; if (onDelta) onDelta(acc); }
+      } catch (e) {}
+    }
+  }
+  return extractJson(acc);
+}
+
+const uid = (p) => p + "-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 7);
+const roleOf = (line) => {
+  if (!line) return "旁白";
+  if (/^[（(]/.test(line)) return "旁白";
+  if (/[：:]/.test(line)) return line.split(/[：:]/)[0].trim().slice(0, 12) || "旁白";
+  return "旁白";
+};
+const voiceOf = (role) => ROLE_VOICE[role] || "磁性旁白男声";
+const LEGACY_SEED_SOURCE = "夜色压着长安城，雨已经下了三天。林小满撑着油纸伞站在屋檐下，望着青石板路上碎裂的灯影。\n楚夜从巷口走出，黑衣几乎融进夜色里。他左手缠着绷带，血还没干。\n「这场雨，是有人请来的。」楚夜说。\n林小满攥紧了伞柄：「等雨停了，我就走。」\n远处城楼上传来钟声，一声，又一声。雨忽然停了。\n两人抬头望向天际，云层裂开一道口子，露出惨白的月。\n「你以为走得了吗。」楚夜低语。\n林小满没有回头，她的右耳那颗小痣在月光下微微发亮。";
+const LEGACY_SEED_ROWS = [
+  ["远景", "推", 3.5, "城 · 夜色，夜色压着长安城，雨已经下了三天", "（旁白）那年的长安，雨好像一直没有停过。", [], 1],
+  ["远景", "固定", 3, "林小满撑着油纸伞站在屋檐下，望着青石板路上碎裂的灯影", "（旁白）她已经在屋檐下站了半个时辰。", ["林小满"], 1],
+  ["中景", "移", 3, "楚夜从巷口走出，黑衣几乎融进夜色里", "", ["楚夜"], 1],
+  ["特写", "固定", 4, "他左手缠着绷带，血还没干", "楚夜：这场雨，是有人请来的。", ["楚夜"], 1],
+  ["近景", "固定", 3.5, "林小满攥紧伞柄，睫毛轻颤，雨滴顺着伞沿滑落", "林小满：等雨停了，我就走。", ["林小满"], 1],
+  ["远景", "摇", 3.5, "城楼 · 月，远处城楼上传来钟声，一声，又一声", "（旁白）钟声敲过三下，雨忽然停了。", [], 2],
+  ["中景", "固定", 2, "雨忽然停了，青石板路上的水光开始发亮", "", [], 2],
+  ["近景", "摇", 4, "两人抬头望向天际，云层裂开一道口子，露出惨白的月", "楚夜：你以为走得了吗。", ["楚夜", "林小满"], 2],
+  ["特写", "推", 4, "林小满没有回头，她的右耳那颗小痣在月光下微微发亮", "（旁白）而他们的故事，才刚刚开始。", ["林小满"], 2]
+];
+const LEGACY_SEED_SCRIPT = screenplay("【古风漫剧 · 第1集 · 长安雨】", LEGACY_SEED_ROWS.map((r, i) => ({ id: "b" + (i + 1), no: i + 1, shot: r[0], move: r[1], dur: r[2], desc: r[3], line: r[4], roles: r[5], scene: r[6] })));
+
+function deriveDub(boards, dub) {
+  const map = {};
+  (dub || []).forEach((d) => { if (d && d.boardId) map[d.boardId] = d; });
+  return boards.map((b) => {
+    const prev = map[b.id];
+    const role = prev ? prev.role : roleOf(b.line);
+    const voice = prev && PRESETS[prev.voice] ? prev.voice : voiceOf(role);
+    const pr = PRESETS[voice];
+    return { boardId: b.id, role: role, voice: voice, pitch: prev && typeof prev.pitch === "number" ? prev.pitch : pr.pitch, rate: prev && typeof prev.rate === "number" ? prev.rate : pr.rate, audio: prev ? prev.audio || null : null };
+  });
+}
+function seedProject() {
+  const chars = [
+    { id: "c1", name: "林小满", gender: "女", look: "黑色长直发，琥珀色瞳孔，素白连衣裙，右耳一颗小痣", persona: "外柔内刚，观察力极强，认定的事九头牛拉不回", locked: true, grad: GRADS[0], img: null },
+    { id: "c2", name: "楚夜", gender: "男", look: "短发微乱，剑眉深目，黑色机能风外套，左手缠绷带", persona: "冷淡寡言，毒舌但心软，行动永远比语言快", locked: true, grad: GRADS[1], img: null }
+  ];
+  return {
+    title: "长安雨", source: "", genre: "古风", script: "",
+    boards: [], chars: chars, dub: [],
+    params: { density: 0.5, maxScenes: 5, targetSeconds: 32 },
+    engine: { mode: "local", baseUrl: "https://api.openai.com/v1", model: "gpt-4o-mini", key: "" },
+    exportCfg: { ratio: "9:16", res: "1080P" },
+    history: [{ id: "h1", name: "长安雨 · 第1集 成片.mp4", ratio: "9:16", res: "1080P", time: "2026-11-28 21:14" }]
+  };
+}
+function sanitize(p) {
+  const seed = seedProject();
+  if (!p || typeof p !== "object") return seed;
+  const storedScript = typeof p.script === "string" ? p.script : "";
+  const isLegacySeed = storedScript === LEGACY_SEED_SCRIPT;
+  const boards = !isLegacySeed && Array.isArray(p.boards) ? p.boards.filter((b) => b && typeof b === "object").map((b, i) => ({
+    id: typeof b.id === "string" ? b.id : "b" + (i + 1), no: i + 1, scene: Number(b.scene) || 1,
+    shot: SHOTS.indexOf(b.shot) >= 0 ? b.shot : "中景", move: MOVES.indexOf(b.move) >= 0 ? b.move : "固定",
+    dur: Number(b.dur) > 0 ? Math.min(30, Number(b.dur)) : 3,
+    desc: typeof b.desc === "string" ? b.desc : "", line: typeof b.line === "string" ? b.line : "",
+    roles: Array.isArray(b.roles) ? b.roles.filter((r) => typeof r === "string") : []
+  })) : [];
+  const chars = Array.isArray(p.chars) ? p.chars.filter((c) => c && typeof c === "object").map((c, i) => ({
+    id: typeof c.id === "string" ? c.id : "c" + (i + 1), name: typeof c.name === "string" ? c.name : "",
+    gender: GENDERS.indexOf(c.gender) >= 0 ? c.gender : "女", look: typeof c.look === "string" ? c.look : "",
+    persona: typeof c.persona === "string" ? c.persona : "", locked: Boolean(c.locked),
+    grad: typeof c.grad === "string" ? c.grad : GRADS[i % GRADS.length],
+    img: typeof c.img === "string" && c.img.indexOf("data:") === 0 ? c.img : null
+  })) : seed.chars;
+  const pp = p.params || {}; const ee = p.engine || {}; const ec = p.exportCfg || {};
+  const storedSource = typeof p.source === "string" ? p.source : "";
+  return {
+    title: typeof p.title === "string" ? p.title : seed.title,
+    source: storedSource === LEGACY_SEED_SOURCE ? "" : storedSource,
+    genre: GENRES.indexOf(p.genre) >= 0 ? p.genre : seed.genre,
+    script: isLegacySeed ? "" : storedScript,
+    boards: boards, chars: chars, dub: deriveDub(boards, !isLegacySeed && Array.isArray(p.dub) ? p.dub : []),
+    params: { density: Number(pp.density) || 0.5, maxScenes: Number(pp.maxScenes) || 5, targetSeconds: Number(pp.targetSeconds) || 32 },
+    engine: { mode: ee.mode === "llm" ? "llm" : "local", baseUrl: typeof ee.baseUrl === "string" ? ee.baseUrl : seed.engine.baseUrl, model: typeof ee.model === "string" ? ee.model : seed.engine.model, key: typeof ee.key === "string" ? ee.key : "" },
+    exportCfg: { ratio: ec.ratio === "16:9" ? "16:9" : "9:16", res: ec.res === "720P" ? "720P" : "1080P" },
+    history: Array.isArray(p.history) ? p.history.slice(0, 12) : seed.history
+  };
+}
+function loadProject() {
+  try {
+    let raw = window.localStorage.getItem(PROJECT_KEY);
+    if (!raw) { for (let i = 0; i < PREV_KEYS.length; i++) { raw = window.localStorage.getItem(PREV_KEYS[i]); if (raw) break; } }
+    if (raw) return sanitize(JSON.parse(raw));
+    const ls = window.localStorage.getItem(LEGACY.s);
+    const lb = window.localStorage.getItem(LEGACY.b);
+    if (ls || lb) {
+      const s = ls ? JSON.parse(ls) : {};
+      const b = lb ? JSON.parse(lb) : null;
+      const c = window.localStorage.getItem(LEGACY.c);
+      return sanitize({
+        source: s.source, genre: s.genre, script: s.script,
+        boards: Array.isArray(b) ? b.map((x, i) => ({ id: "b" + (i + 1), no: i + 1, scene: 1, shot: x.shot, move: x.move, dur: x.dur, desc: x.desc, line: x.line, roles: [] })) : undefined,
+        chars: c ? JSON.parse(c) : undefined
+      });
+    }
+  } catch (e) {}
+  return seedProject();
+}
+const ProjectCtx = createContext(null);
+const useProject = () => useContext(ProjectCtx);
+function ProjectProvider({ children, notify }) {
+  const [project, setProject] = useState(() => { try { return loadProject(); } catch (e) { return seedProject(); } });
+  const [savedAt, setSavedAt] = useState(null);
+  const [hist, setHist] = useState({ u: 0, r: 0 });
+  const [previewReset, setPreviewReset] = useState(0);
+  const past = useRef([]); const future = useRef([]); const ref = useRef(project);
+  ref.current = project;
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(PROJECT_KEY, JSON.stringify(project));
+      const n = new Date();
+      setSavedAt([n.getHours(), n.getMinutes(), n.getSeconds()].map((x) => String(x).padStart(2, "0")).join(":"));
+    } catch (e) {}
+  }, [project]);
+
+  const sync = useCallback(() => setHist({ u: past.current.length, r: future.current.length }), []);
+  const resetPreview = useCallback(() => setPreviewReset((n) => n + 1), []);
+  const patch = useCallback((fn) => { const next = fn(ref.current); ref.current = next; setProject(next); }, []);
+  const commit = useCallback((fn, label) => {
+    const prev = ref.current;
+    const next = typeof fn === "function" ? fn(prev) : fn;
+    if (next === prev) return;
+    past.current.push(prev);
+    if (past.current.length > 40) past.current.shift();
+    future.current = [];
+    ref.current = next; setProject(next); sync();
+    if (label) notify(label);
+  }, [notify, sync]);
+  const undo = useCallback(() => {
+    if (!past.current.length) { notify("没有可撤销的操作", "error"); return; }
+    future.current.push(ref.current);
+    const prev = past.current.pop();
+    ref.current = prev; setProject(prev); sync(); resetPreview(); notify("已撤销上一步操作");
+  }, [notify, sync, resetPreview]);
+  const redo = useCallback(() => {
+    if (!future.current.length) { notify("没有可重做的操作", "error"); return; }
+    past.current.push(ref.current);
+    const nxt = future.current.pop();
+    ref.current = nxt; setProject(nxt); sync(); resetPreview(); notify("已重做");
+  }, [notify, sync, resetPreview]);
+  const setBoards = useCallback((nb, label) => {
+    commit((p) => {
+      const boards = (typeof nb === "function" ? nb(p.boards) : nb).map((b, i) => Object.assign({}, b, { no: i + 1 }));
+      return Object.assign({}, p, { boards: boards, dub: deriveDub(boards, p.dub) });
+    }, label);
+    if (ref.current && Array.isArray(ref.current.boards) && ref.current.boards.length === 0) resetPreview();
+  }, [commit, resetPreview]);
+
+  const value = useMemo(() => ({ project: project, patch: patch, commit: commit, setBoards: setBoards, undo: undo, redo: redo, savedAt: savedAt, canUndo: hist.u > 0, canRedo: hist.r > 0, previewReset: previewReset, resetPreview: resetPreview }),
+    [project, patch, commit, setBoards, undo, redo, savedAt, hist, previewReset, resetPreview]);
+  return <ProjectCtx.Provider value={value}>{children}</ProjectCtx.Provider>;
+}
+
+function hashStr(s) { let h = 2166136261; const t = String(s || ""); for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+const SCALE = { 远景: 0.34, 中景: 0.58, 近景: 0.86, 特写: 1.25 };
+const PALS = [
+  { sky: ["#1b1030", "#2a1246"], ground: "#0d0a16", accent: "#A78BFA", light: "#F5A524" },
+  { sky: ["#0b1a2c", "#123049"], ground: "#070f18", accent: "#5AA9FF", light: "#35D6C4" },
+  { sky: ["#2a1020", "#43152c"], ground: "#140810", accent: "#FF6FD8", light: "#F5A524" },
+  { sky: ["#101d18", "#16302a"], ground: "#080f0c", accent: "#5BD98A", light: "#F4F1EA" }
+];
+const palOf = (b, hue) => PALS[(hashStr(b.desc || b.id) + (b.scene || 1) + (hue || 0)) % PALS.length];
+function ShotFrame({ board, className = "", badge = true, hue = 0 }) {
+  const pal = palOf(board, hue);
+  const seed = hashStr(board.desc || board.id);
+  const sc = SCALE[board.shot] || 0.58;
+  const fx = 160 + ((seed % 60) - 30);
+  const gid = "g" + String(board.id).replace(/[^a-zA-Z0-9]/g, "");
+  const rain = /雨|伞|湿/.test(board.desc || "");
+  const night = /夜|月|灯/.test(board.desc || "");
+  return (
+    <svg viewBox="0 0 320 180" className={className} preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+      <defs>
+        <linearGradient id={gid} x1="0" y1="0" x2="0.4" y2="1"><stop offset="0%" stopColor={pal.sky[0]} /><stop offset="100%" stopColor={pal.sky[1]} /></linearGradient>
+        <radialGradient id={gid + "w"} cx="0.5" cy="0.5" r="0.5"><stop offset="0%" stopColor={pal.light} stopOpacity="0.5" /><stop offset="100%" stopColor={pal.light} stopOpacity="0" /></radialGradient>
+      </defs>
+      <rect width="320" height="180" fill={"url(#" + gid + ")"} />
+      {night && <circle cx={250 - (seed % 40)} cy={38 + (seed % 14)} r="13" fill={pal.light} opacity="0.5" />}
+      <circle cx={fx} cy={150 - 150 * sc * 0.55} r={150 * sc * 0.9} fill={"url(#" + gid + "w)"} />
+      <path d="M0 150 L320 144 L320 180 L0 180 Z" fill={pal.ground} />
+      {[0, 1, 2, 3, 4].map((i) => (<rect key={i} x={12 + i * 66 + (seed % 9)} y={116 - ((seed >> (i + 1)) % 26)} width="26" height={40 + ((seed >> i) % 26)} fill="#000" opacity="0.35" />))}
+      <g transform={"translate(" + fx + " 150) scale(" + sc + ")"}>
+        <ellipse cx="0" cy="4" rx="34" ry="7" fill="#000" opacity="0.45" />
+        <path d="M-16 0 L-11 -58 L11 -58 L16 0 Z" fill={pal.accent} opacity="0.92" />
+        <circle cx="0" cy="-70" r="13" fill="#F4F1EA" opacity="0.9" />
+        <path d="M-13 -74 q13 -14 26 0 q-13 -6 -26 0Z" fill="#1a1424" />
+        {rain && <path d="M-34 -84 q34 -22 68 0 Z" fill={pal.light} opacity="0.85" />}
+        {rain && <rect x="-1" y="-84" width="2" height="30" fill="#2a2030" />}
+      </g>
+      {rain && Array.from({ length: 22 }).map((_, i) => { const x = (seed + i * 37) % 320; const y = (seed + i * 53) % 180; return <line key={i} x1={x} y1={y} x2={x - 3} y2={y + 11} stroke="#cbd5ff" strokeWidth="0.8" opacity="0.28" />; })}
+      <rect width="320" height="180" fill="none" stroke="#000" strokeOpacity="0.5" strokeWidth="10" />
+      {badge && (<g><rect x="8" y="8" width="50" height="17" rx="4" fill="#000" opacity="0.55" /><text x="14" y="20" fill={pal.accent} fontSize="10" fontFamily="monospace">{board.shot}</text><rect x="250" y="8" width="62" height="17" rx="4" fill="#000" opacity="0.55" /><text x="256" y="20" fill="#F4F1EA" fontSize="10" fontFamily="monospace">{board.move} {board.dur}s</text></g>)}
+    </svg>
+  );
+}
+function wrap(ctx, text, maxW) {
+  const lines = []; let cur = "";
+  const t = String(text || "");
+  for (let i = 0; i < t.length; i++) {
+    const test = cur + t[i];
+    if (ctx.measureText(test).width > maxW && cur) { lines.push(cur); cur = t[i]; } else cur = test;
+  }
+  if (cur) lines.push(cur);
+  return lines.slice(0, 3);
+}
+function drawShot(ctx, w, h, b, t, o) {
+  const pal = palOf(b, o.hue);
+  const seed = hashStr(b.desc || b.id);
+  const e = t * t * (3 - 2 * t);
+  const amp = o.motion;
+  let sc = 1 + 0.04 * amp * e, tx = 0, ty = 0;
+  if (b.move === "推") sc = 1 + 0.18 * amp * e;
+  else if (b.move === "拉") sc = 1 + 0.18 * amp * (1 - e);
+  else if (b.move === "移") { sc = 1 + 0.1 * amp; tx = (-0.08 + 0.16 * e) * amp * w; }
+  else if (b.move === "摇") { sc = 1 + 0.1 * amp; tx = (0.06 - 0.12 * e) * amp * w; ty = (-0.02 + 0.04 * e) * amp * h; }
+  const g = ctx.createLinearGradient(0, 0, w * 0.4, h);
+  g.addColorStop(0, pal.sky[0]); g.addColorStop(1, pal.sky[1]);
+  ctx.fillStyle = g; ctx.fillRect(0, 0, w, h);
+  ctx.save();
+  ctx.translate(w / 2 + tx, h / 2 + ty); ctx.scale(sc, sc); ctx.translate(-w / 2, -h / 2);
+  const baseY = h * 0.82;
+  if (/夜|月|灯/.test(b.desc || "")) {
+    ctx.globalAlpha = 0.5; ctx.fillStyle = pal.light;
+    ctx.beginPath(); ctx.arc(w * 0.78 - (seed % 40), h * 0.2, Math.min(w, h) * 0.06, 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+  const sc2 = (SCALE[b.shot] || 0.58) * (h / 180);
+  const fx = w / 2 + ((seed % 60) - 30) * (w / 320);
+  const rg = ctx.createRadialGradient(fx, baseY - 60 * sc2, 2, fx, baseY - 60 * sc2, Math.max(8, 150 * sc2));
+  rg.addColorStop(0, pal.light + "88"); rg.addColorStop(1, pal.light + "00");
+  ctx.fillStyle = rg; ctx.fillRect(0, 0, w, h);
+  ctx.fillStyle = pal.ground;
+  ctx.beginPath(); ctx.moveTo(0, baseY); ctx.lineTo(w, baseY - 6); ctx.lineTo(w, h); ctx.lineTo(0, h); ctx.closePath(); ctx.fill();
+  ctx.globalAlpha = 0.35; ctx.fillStyle = "#000";
+  for (let i = 0; i < 5; i++) { const bh = (40 + ((seed >> i) % 26)) * (h / 180); ctx.fillRect((12 + i * 66 + (seed % 9)) * (w / 320), baseY - bh, 26 * (w / 320), bh + 24); }
+  ctx.globalAlpha = 1;
+  ctx.save(); ctx.translate(fx, baseY); ctx.scale(sc2, sc2);
+  ctx.globalAlpha = 0.45; ctx.fillStyle = "#000"; ctx.beginPath(); ctx.ellipse(0, 4, 34, 7, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = 0.92; ctx.fillStyle = pal.accent; ctx.beginPath(); ctx.moveTo(-16, 0); ctx.lineTo(-11, -58); ctx.lineTo(11, -58); ctx.lineTo(16, 0); ctx.closePath(); ctx.fill();
+  ctx.globalAlpha = 0.9; ctx.fillStyle = "#F4F1EA"; ctx.beginPath(); ctx.arc(0, -70, 13, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#1a1424"; ctx.beginPath(); ctx.moveTo(-13, -74); ctx.quadraticCurveTo(0, -88, 13, -74); ctx.quadraticCurveTo(0, -80, -13, -74); ctx.fill();
+  if (/雨|伞|湿/.test(b.desc || "")) {
+    ctx.globalAlpha = 0.85; ctx.fillStyle = pal.light; ctx.beginPath(); ctx.moveTo(-34, -84); ctx.quadraticCurveTo(0, -106, 34, -84); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = "#2a2030"; ctx.fillRect(-1, -84, 2, 30);
+  }
+  ctx.restore();
+  if (/雨|伞|湿/.test(b.desc || "")) {
+    ctx.strokeStyle = "rgba(203,213,255,0.28)"; ctx.lineWidth = Math.max(0.8, h / 220);
+    const off = (t * 220) % 40;
+    for (let i = 0; i < 50; i++) { const x = (seed + i * 37) % w; const y = (((seed + i * 53) % h) + off) % h; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - 3, y + 12); ctx.stroke(); }
+  }
+  ctx.restore();
+  if (o.grain > 0) {
+    ctx.globalAlpha = o.grain * 0.14;
+    const fr = Math.floor(t * 60);
+    for (let i = 0; i < 80; i++) { const x = (seed + i * 91 + fr * 13) % w; const y = (seed + i * 57 + fr * 29) % h; ctx.fillStyle = i % 2 ? "#fff" : "#000"; ctx.fillRect(x, y, 1.6, 1.6); }
+    ctx.globalAlpha = 1;
+  }
+  if (o.vignette > 0) {
+    const vg = ctx.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.28, w / 2, h / 2, Math.max(w, h) * 0.75);
+    vg.addColorStop(0, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(0,0,0," + o.vignette + ")");
+    ctx.fillStyle = vg; ctx.fillRect(0, 0, w, h);
+  }
+}
+function FilmCanvas({ boards, opts, playing, onTick, onEnd, apiRef, resetSeq }) {
+  const cvs = useRef(null);
+  const raf = useRef(0);
+  const elapsed = useRef(0);
+  const last = useRef(0);
+  const idx = useRef(-1);
+  const { speakRaw, stop, muted } = useSpeech();
+  const total = boards.reduce((a, b) => a + b.dur, 0);
+  const live = useRef({});
+  live.current = { boards: boards, opts: opts, playing: playing, total: total, muted: muted, onTick: onTick, onEnd: onEnd, speakRaw: speakRaw, stop: stop };
+
+  useEffect(() => {
+    if (apiRef) apiRef.current = {
+      seek: (sec) => { elapsed.current = Math.max(0, Math.min(live.current.total, sec)); idx.current = -1; live.current.stop(); },
+      reset: () => { elapsed.current = 0; idx.current = -1; live.current.stop(); }
+    };
+  }, [apiRef]);
+
+  useEffect(() => {
+    elapsed.current = 0;
+    idx.current = -1;
+    stop();
+  }, [resetSeq, stop]);
+
+  useEffect(() => {
+    const canvas = cvs.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    let alive = true;
+    const resize = () => {
+      const host = canvas.parentElement;
+      if (!host) return;
+      const r = host.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(120, Math.round(r.width));
+      const h = Math.max(120, Math.round(r.height));
+      canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
+      canvas.style.width = w + "px"; canvas.style.height = h + "px";
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    let ro = null;
+    if (typeof ResizeObserver !== "undefined" && canvas.parentElement) { ro = new ResizeObserver(resize); ro.observe(canvas.parentElement); }
+    else window.addEventListener("resize", resize);
+
+    last.current = performance.now();
+    const loop = (now) => {
+      if (!alive) return;
+      const L = live.current;
+      const dt = Math.min(0.1, (now - last.current) / 1000);
+      last.current = now;
+      const w = canvas.clientWidth || 320;
+      const h = canvas.clientHeight || 180;
+      if (!L.boards.length) {
+        ctx.fillStyle = "#0b0a10"; ctx.fillRect(0, 0, w, h);
+        ctx.fillStyle = "#8b8398"; ctx.font = "13px sans-serif"; ctx.textAlign = "center";
+        ctx.fillText("暂无分镜 · 请先在剧本工坊生成镜头", w / 2, h / 2);
+        elapsed.current = 0; idx.current = -1;
+        raf.current = requestAnimationFrame(loop);
+        return;
+      }
+      if (L.playing) {
+        elapsed.current += dt * L.opts.speed;
+        if (elapsed.current >= L.total) { elapsed.current = L.total; L.onEnd(); }
+      }
+      let acc = 0; let i = 0;
+      for (let k = 0; k < L.boards.length; k++) { if (elapsed.current >= acc) i = k; acc += L.boards[k].dur; }
+      let start = 0;
+      for (let k = 0; k < i; k++) start += L.boards[k].dur;
+      const b = L.boards[i];
+      const local = Math.max(0, Math.min(1, (elapsed.current - start) / b.dur));
+      if (i !== idx.current) {
+        idx.current = i;
+        if (L.playing && !L.muted && L.opts.dubOn && b.line) {
+          L.stop();
+          L.speakRaw(b.line, PRESETS[voiceOf(roleOf(b.line))]);
+        }
+      }
+      L.onTick(i, elapsed.current);
+      drawShot(ctx, w, h, b, local, L.opts);
+      if (L.opts.transition !== "无转场") {
+        const f = Math.min(1, local / 0.1) * Math.min(1, (1 - local) / 0.1 + 0.4);
+        if (f < 1) { ctx.fillStyle = "rgba(6,5,10," + (1 - Math.max(0.12, f)) + ")"; ctx.fillRect(0, 0, w, h); }
+      }
+      if (L.opts.subtitles && b.line) {
+        const fs = Math.max(11, Math.round(h * L.opts.subSize));
+        ctx.font = "600 " + fs + "px -apple-system, PingFang SC, sans-serif";
+        ctx.textAlign = "center";
+        const lines = wrap(ctx, b.line, w * 0.86);
+        const bh = lines.length * fs * 1.35 + fs * 0.7;
+        const by = h - bh - h * 0.07;
+        ctx.fillStyle = "rgba(6,5,10,0.62)"; ctx.fillRect(w * 0.05, by, w * 0.9, bh);
+        ctx.fillStyle = "#F4F1EA";
+        lines.forEach((ln, k) => ctx.fillText(ln, w / 2, by + fs * 1.1 + k * fs * 1.35));
+      }
+      const bs = Math.max(10, Math.round(h * 0.032));
+      ctx.textAlign = "left"; ctx.font = "600 " + bs + "px monospace";
+      ctx.fillStyle = "rgba(6,5,10,0.6)"; ctx.fillRect(10, 10, 118, 22);
+      ctx.fillStyle = palOf(b, L.opts.hue).accent; ctx.fillText("#" + (i + 1) + " " + b.shot + "·" + b.move, 16, 25);
+      ctx.fillStyle = "rgba(6,5,10,0.6)"; ctx.fillRect(w - 100, 10, 90, 22);
+      ctx.fillStyle = "#F4F1EA"; ctx.fillText(elapsed.current.toFixed(1) + "/" + L.total.toFixed(1) + "s", w - 94, 25);
+      ctx.fillStyle = "rgba(255,255,255,0.14)"; ctx.fillRect(12, h - 10, w - 24, 3);
+      const pg = ctx.createLinearGradient(12, 0, w - 12, 0);
+      pg.addColorStop(0, "#A78BFA"); pg.addColorStop(1, "#FF6FD8");
+      ctx.fillStyle = pg; ctx.fillRect(12, h - 10, (w - 24) * (elapsed.current / L.total), 3);
+      raf.current = requestAnimationFrame(loop);
+    };
+    raf.current = requestAnimationFrame(loop);
+    return () => {
+      alive = false;
+      cancelAnimationFrame(raf.current);
+      if (ro) ro.disconnect(); else window.removeEventListener("resize", resize);
+      live.current.stop();
+    };
+  }, []);
+
+  useEffect(() => { if (!playing) stop(); }, [playing, stop]);
+  return <canvas ref={cvs} className="block h-full w-full" />;
+}
+
+const HILITE = [
+  { t: "一站式漫剧工作流", d: "剧本、角色、分镜、配音、成片，一条流水线全搞定。" },
+  { t: "双引擎改编", d: "本地引擎离线识别人物与对白，也可自带 Key 接大模型。" },
+  { t: "形象跨镜一致", d: "锁定角色后，外貌锚点自动注入其出场的每个镜头。" }
+];
+function AuthShell({ children, notify }) {
+  return (
+    <div className="relative flex min-h-screen w-full flex-col overflow-x-hidden bg-[#08080A] px-5 py-8 text-zinc-100 antialiased sm:py-10">
+      <div className="vf-grid pointer-events-none absolute inset-0 opacity-60" />
+      <div className="pointer-events-none absolute left-1/2 top-[-260px] h-[520px] w-[880px] -translate-x-1/2 rounded-full bg-violet-600/[0.13] blur-[140px]" />
+      <div className="relative m-auto flex w-full max-w-[1080px] items-stretch gap-16">
+        <div className="relative hidden flex-1 flex-col justify-between overflow-hidden lg:flex">
+          <div className="pointer-events-none absolute -left-24 top-1/3 h-[420px] w-[420px] rounded-full bg-violet-600/[0.16] blur-[120px]" />
+          <div className="relative"><Brand size="lg" /></div>
+          <div className="relative max-w-[440px]">
+            <div className="mb-5 inline-flex items-center gap-1.5 rounded-full border border-violet-400/20 bg-violet-500/[0.08] px-3 py-1 text-[12px] text-violet-200"><ISpark className="h-3.5 w-3.5" />面向漫剧创作者</div>
+            <h2 className="text-[30px] font-semibold leading-[1.25] tracking-tight text-white">从一个故事，<br /><span className="bg-gradient-to-r from-violet-300 via-purple-300 to-fuchsia-300 bg-clip-text text-transparent">到一部漫剧。</span></h2>
+            <p className="mt-3 text-[14px] leading-6 text-zinc-400">VidFlow 把剧本改编、角色资产、分镜、配音与成片串成一条流水线，把重复劳动交给引擎。</p>
+            <ul className="mt-9 space-y-4">
+              {HILITE.map((h) => (<li key={h.t} className="flex gap-3"><span className="mt-[3px] flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full border border-violet-400/30 bg-violet-500/10 text-violet-300"><ICheck className="h-2.5 w-2.5" /></span><div><p className="text-[13.5px] font-medium text-zinc-200">{h.t}</p><p className="mt-0.5 text-[12.5px] leading-5 text-zinc-500">{h.d}</p></div></li>))}
+            </ul>
+          </div>
+          <div className="relative flex items-center gap-3 pb-2 text-[12px] text-zinc-600">
+            <div className="flex -space-x-2">{GRADS.slice(0, 3).map((g, i) => (<span key={i} className={"h-6 w-6 rounded-full border-2 border-[#08080A] bg-gradient-to-br " + g} />))}</div>
+            已有 120,000+ 创作者在 VidFlow 上发布作品
+          </div>
+        </div>
+        <div className="flex w-full max-w-[420px] flex-1 flex-col justify-center lg:mx-auto">
+          <div className="mb-7 lg:hidden"><Brand /></div>
+          <div className="rounded-xl border border-white/[0.08] bg-[#0C0C0F]/80 p-6 backdrop-blur-xl sm:p-8">{children}</div>
+          <p className="mt-6 pb-2 text-center text-[12px] leading-5 text-zinc-600">继续即表示同意 <button type="button" onClick={() => notify("服务条款页面正在建设中")} className="cursor-pointer text-zinc-400 underline decoration-white/15 underline-offset-2 hover:text-violet-300">服务条款</button> 与 <button type="button" onClick={() => notify("隐私政策页面正在建设中")} className="cursor-pointer text-zinc-400 underline decoration-white/15 underline-offset-2 hover:text-violet-300">隐私政策</button></p>
+        </div>
+      </div>
+    </div>
+  );
+}
+function LoginPage({ go, onSocial, busySocial, onDone, notify, setBusy }) {
+  const [f, setF] = useState({ email: "", password: "" });
+  const [t, setT] = useState({});
+  const [remember, setRemember] = useState(true);
+  const [busy, setBusyLocal] = useState(false);
+  const err = {};
+  if (t.email && f.email && !EMAIL_RE.test(f.email.trim())) err.email = "请输入有效的邮箱地址";
+  if (t.password && f.password && f.password.length < MIN_PWD) err.password = "密码至少需要 " + MIN_PWD + " 个字符";
+  const ok = f.email.trim().length > 0 && f.password.length > 0 && EMAIL_RE.test(f.email.trim()) && !busy && !busySocial;
+  const submit = async (e) => {
+    e.preventDefault();
+    setT({ email: true, password: true });
+    if (!ok) return;
+    setBusyLocal(true); setBusy(true);
+    await new Promise((r) => setTimeout(r, 1100));
+    setBusyLocal(false); setBusy(false);
+    onDone("欢迎回来，已进入 VidFlow 工作台");
+  };
+  return (
+    <div className="animate-fade-up">
+      <header className="mb-7"><h1 className="text-[22px] font-semibold tracking-tight text-white">登录账号</h1><p className="mt-1.5 text-[13.5px] text-zinc-500">继续你的创作，草稿与素材已自动同步。</p></header>
+      <form onSubmit={submit} noValidate className="space-y-4">
+        <Field id="le" label="邮箱" type="email" autoComplete="email" placeholder="you@studio.com" value={f.email} error={err.email} onChange={(v) => setF((s) => Object.assign({}, s, { email: v }))} onBlur={() => setT((s) => Object.assign({}, s, { email: true }))} />
+        <PwdField id="lp" label="密码" autoComplete="current-password" placeholder="输入登录密码" value={f.password} error={err.password} onChange={(v) => setF((s) => Object.assign({}, s, { password: v }))} onBlur={() => setT((s) => Object.assign({}, s, { password: true }))}
+          hint={<button type="button" onClick={() => { if (!EMAIL_RE.test(f.email.trim())) { setT((s) => Object.assign({}, s, { email: true })); notify("请先输入有效邮箱再重置密码", "error"); } else notify("密码重置链接已发送至 " + f.email.trim()); }} className="cursor-pointer text-[12.5px] text-zinc-500 hover:text-violet-300">忘记密码？</button>} />
+        <Check id="rm" checked={remember} onChange={setRemember}>记住我，7 天内免登录</Check>
+        <div className="pt-1"><Button type="submit" loading={busy} disabled={!ok}>{busy ? "正在登录…" : "登录"}{!busy && <IArrow />}</Button></div>
+      </form>
+      <div className="my-6"><Divider text="或使用以下方式登录" /></div>
+      <SocialGroup loadingKey={busySocial} onSocial={onSocial} />
+      <p className="mt-7 text-center text-[13px] text-zinc-500">还没有账号？ <button type="button" onClick={() => go("register")} className="cursor-pointer font-medium text-violet-300 hover:text-violet-200">免费注册</button></p>
+    </div>
+  );
+}
+function RegisterPage({ go, onSocial, busySocial, onDone, notify, setBusy }) {
+  const [f, setF] = useState({ name: "", email: "", password: "", confirm: "" });
+  const [t, setT] = useState({});
+  const [agree, setAgree] = useState(false);
+  const [aerr, setAerr] = useState(false);
+  const [busy, setBusyLocal] = useState(false);
+  const err = {};
+  if (t.name && f.name && f.name.trim().length < 2) err.name = "昵称至少需要 2 个字符";
+  if (t.email && f.email && !EMAIL_RE.test(f.email.trim())) err.email = "请输入有效的邮箱地址";
+  if (t.password && f.password && f.password.length < MIN_PWD) err.password = "密码至少需要 " + MIN_PWD + " 个字符";
+  if (t.confirm && f.confirm && f.confirm !== f.password) err.confirm = "两次输入的密码不一致";
+  const valid = f.name.trim().length >= 2 && EMAIL_RE.test(f.email.trim()) && f.password.length >= MIN_PWD && f.confirm === f.password;
+  const ok = valid && agree && !busy && !busySocial;
+  const set = (k) => (v) => { setF((s) => Object.assign({}, s, { [k]: v })); setAerr(false); };
+  const blur = (k) => () => setT((s) => Object.assign({}, s, { [k]: true }));
+  const score = (() => { let s = 0; const p = f.password; if (p.length >= 8) s++; if (p.length >= 12) s++; if (/[A-Z]/.test(p) && /[a-z]/.test(p)) s++; if (/\d/.test(p)) s++; if (/[^A-Za-z0-9]/.test(p)) s++; return Math.min(s, 4); })();
+  const meta = [["", "bg-white/10"], ["弱", "bg-red-500/70"], ["一般", "bg-amber-500/70"], ["良好", "bg-violet-400/80"], ["强", "bg-emerald-400/80"]];
+  const submit = async (e) => {
+    e.preventDefault();
+    setT({ name: true, email: true, password: true, confirm: true });
+    if (!agree) { setAerr(true); notify("请先阅读并同意服务条款与隐私政策", "error"); return; }
+    if (!valid) return;
+    setBusyLocal(true); setBusy(true);
+    await new Promise((r) => setTimeout(r, 1000));
+    setBusyLocal(false); setBusy(false);
+    onDone("账号创建成功，欢迎加入 VidFlow！");
+  };
+  return (
+    <div className="animate-fade-up">
+      <header className="mb-7"><h1 className="text-[22px] font-semibold tracking-tight text-white">创建账号</h1><p className="mt-1.5 text-[13.5px] text-zinc-500">填写以下信息，立即开启你的 AI 漫剧创作之旅。</p></header>
+      <form onSubmit={submit} noValidate className="space-y-4">
+        <Field id="rn" label="昵称" placeholder="你的创作署名" value={f.name} error={err.name} onChange={set("name")} onBlur={blur("name")} />
+        <Field id="re" label="邮箱" type="email" placeholder="you@studio.com" value={f.email} error={err.email} onChange={set("email")} onBlur={blur("email")} />
+        <div>
+          <PwdField id="rp" label="密码" placeholder={"至少 " + MIN_PWD + " 个字符"} value={f.password} error={err.password} onChange={set("password")} onBlur={blur("password")} />
+          {f.password && (<div className="flex items-center gap-2 pt-1"><div className="flex flex-1 gap-1">{[1, 2, 3, 4].map((i) => (<span key={i} className={"h-[3px] flex-1 rounded-full " + (i <= score ? meta[score][1] : "bg-white/[0.08]")} />))}</div><span className="w-8 text-right text-[11px] text-zinc-500">{meta[score][0]}</span></div>)}
+        </div>
+        <PwdField id="rc" label="确认密码" placeholder="再次输入密码" value={f.confirm} error={err.confirm} onChange={set("confirm")} onBlur={blur("confirm")} />
+        <div>
+          <Check id="ag" checked={agree} onChange={(v) => { setAgree(v); setAerr(false); }}>我已阅读并同意服务条款和隐私政策</Check>
+          {aerr && <p className="flex items-center gap-1.5 pt-1.5 pl-[28px] text-[12px] text-red-400"><IAlert />请先同意服务条款</p>}
+        </div>
+        <div className="pt-1"><Button type="submit" loading={busy} disabled={!ok}>{busy ? "正在创建账号…" : "创建账号"}{!busy && <IArrow />}</Button></div>
+      </form>
+      <div className="my-6"><Divider text="或使用以下方式注册" /></div>
+      <SocialGroup loadingKey={busySocial} onSocial={onSocial} />
+      <p className="mt-7 text-center text-[13px] text-zinc-500">已有账号？ <button type="button" onClick={() => go("login")} className="cursor-pointer font-medium text-violet-300 hover:text-violet-200">返回登录</button></p>
+    </div>
+  );
+}
+
+function ScriptStudio({ notify, goBoard }) {
+  const { project, commit, patch, savedAt, resetPreview } = useProject();
+  const { playingKey, speak, stop } = useSpeech();
+  const [busy, setBusy] = useState(false);
+  const [stream, setStream] = useState("");
+  const [dialog, setDialog] = useState(null);
+  const abort = useRef(null);
+  const playing = playingKey === "script";
+  const p = project.params;
+  const eng = project.engine;
+  useEffect(() => () => { if (abort.current) abort.current.abort(); }, []);
+  const setP = (k, v) => patch((s) => Object.assign({}, s, { params: Object.assign({}, s.params, { [k]: v }) }));
+  const detected = useMemo(() => {
+    const src = project.source || "";
+    if (!src.trim()) return [];
+    try { return findRoles(src).slice(0, 5); } catch (e) { return []; }
+  }, [project.source]);
+
+  const askClearSource = () => setDialog({ kind: "source", text: "确定清空剧本内容？" });
+  const askClearBoards = () => setDialog({ kind: "boards", text: "确定清空所有分镜？" });
+  const closeDialog = () => setDialog(null);
+
+  const runClear = (kind) => {
+    if (kind === "source") {
+      commit((s) => Object.assign({}, s, { source: "" }), "原文已清空，可撤销");
+    } else if (kind === "boards") {
+      stop();
+      commit((s) => Object.assign({}, s, { script: "", boards: [], dub: [] }), "分镜已清空，可撤销");
+      resetPreview();
+    }
+    setDialog(null);
+  };
+
+  const generate = async () => {
+    if (busy) { if (abort.current) abort.current.abort(); setBusy(false); setStream(""); notify("已取消生成"); return; }
+    if (!project.source.trim()) { notify("请先粘贴小说或故事内容，再让 AI 生成剧本", "error"); return; }
+    setBusy(true); setStream("");
+    let shots = null; let roles = []; let viaLLM = false;
+    if (eng.mode === "llm") {
+      if (!eng.key.trim() || !eng.baseUrl.trim() || !eng.model.trim()) notify("API 信息不完整，已切换本地引擎", "error");
+      else {
+        try {
+          const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+          abort.current = ctrl;
+          const txt = await callLLM(eng, project.source, project.genre, p, (acc) => setStream(acc.slice(-240)), ctrl ? ctrl.signal : undefined);
+          const parsed = normalize(JSON.parse(txt));
+          if (parsed.length) { shots = parsed; viaLLM = true; roles = Array.from(new Set(parsed.reduce((a, s) => a.concat(s.roles), []))); }
+          else notify("模型返回为空，已切换本地引擎", "error");
+        } catch (e) {
+          if (e && e.name !== "AbortError") notify("大模型调用失败（" + e.message + "），已切换本地引擎", "error");
+        }
+      }
+    }
+    if (!shots) {
+      await new Promise((r) => setTimeout(r, 240));
+      let res;
+      try { res = adapt(project.source, project.genre, p); } catch (e) { res = { roles: [], shots: [] }; }
+      shots = res.shots; roles = res.roles;
+    }
+    if (!shots.length) { setBusy(false); setStream(""); notify("未能从原文识别出内容，请补充原文", "error"); return; }
+    const boards = shots.map((s, i) => Object.assign({}, s, { id: uid("b"), no: i + 1 }));
+    commit((s) => {
+      const known = s.chars.map((c) => c.name);
+      const add = roles.filter((r) => r && known.indexOf(r) < 0).slice(0, 6).map((r, i) => ({
+        id: uid("c"), name: r, gender: "其他", look: "由原文自动识别：" + r, persona: "待补充性格设定",
+        locked: false, grad: GRADS[(s.chars.length + i) % GRADS.length], img: null
+      }));
+      return Object.assign({}, s, { boards: boards, script: screenplay("【" + s.genre + "漫剧 · 第1集 · " + (s.title || "未命名") + "】", boards), chars: s.chars.concat(add), dub: deriveDub(boards, s.dub) });
+    });
+    resetPreview();
+    setBusy(false); setStream("");
+    notify("已生成 " + boards.length + " 个镜头（" + (viaLLM ? "大模型引擎" : "本地改编引擎") + "），剧本 / 分镜 / 配音已同步");
+  };
+
+  return (
+    <>
+      <Panel title="剧本工坊" desc="粘贴小说原文，双引擎改编为剧本并同步生成分镜" icon={<IScript />}
+        actions={<>
+          <button type="button" className={btnP} onClick={generate}>{busy ? <ISpin className="h-3.5 w-3.5" /> : <ISpark className="h-3.5 w-3.5" />}{busy ? "生成中 · 点击取消" : "AI生成剧本"}</button>
+          <button type="button" className={btnG} onClick={goBoard}><IBoard className="h-3.5 w-3.5" />查看分镜</button>
+          <button type="button" className={btnG + " hover:border-red-500/40 hover:text-red-400"} onClick={askClearSource} title="清空「原始故事 / 小说原文」输入框"><ITrash className="h-3.5 w-3.5" />清空剧本</button>
+        </>}>
+        <div className="grid gap-5 lg:grid-cols-2">
+          <div>
+            <Label>原始故事 / 小说原文</Label>
+            <textarea rows={12} className={taCls} placeholder={SOURCE_PLACEHOLDER} value={project.source} onChange={(e) => patch((s) => Object.assign({}, s, { source: e.target.value }))} />
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[12px] text-zinc-600">识别人物：{detected.length ? detected.join("、") : "—"}</span>
+              <span className="text-[12px] text-zinc-600">已输入 {project.source.length} 字</span>
+            </div>
+          </div>
+          <div>
+            <Label>剧集类型</Label>
+            <div className="mb-4 flex flex-wrap gap-2">{GENRES.map((g) => (<button key={g} type="button" className={chip(project.genre === g)} onClick={() => patch((s) => Object.assign({}, s, { genre: g }))}>{g}</button>))}</div>
+            <div className="mb-4 grid grid-cols-1 gap-3 rounded-xl border border-white/[0.08] bg-white/[0.02] p-3 sm:grid-cols-3">
+              <Slider label="镜头密度" value={p.density} min={0.2} max={1} step={0.1} onChange={(v) => setP("density", v)} />
+              <Slider label="最多场次" value={p.maxScenes} min={2} max={8} step={1} onChange={(v) => setP("maxScenes", v)} />
+              <Slider label="目标时长" value={p.targetSeconds} min={15} max={90} step={5} suffix="s" onChange={(v) => setP("targetSeconds", v)} />
+            </div>
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+              <Label className="mb-0">分镜剧本（可手动编辑）</Label>
+              <span className="flex shrink-0 items-center gap-2">
+                {project.script.trim() && (
+                  <button type="button" onClick={() => speak("script", project.script)} className={btnG + " h-8 px-2.5 text-[12px] " + (playing ? "border-violet-400/50 bg-violet-500/10 text-violet-300" : "")}>{playing ? <IStop className="h-3 w-3" /> : <ISpeaker className="h-3.5 w-3.5" />}{playing ? "停止朗读" : "朗读剧本"}</button>
+                )}
+                <button type="button" onClick={askClearBoards} title="清空分镜内容并重置时间轴与播放进度" className={btnG + " h-8 px-2.5 text-[12px] hover:border-red-500/40 hover:text-red-400"}><ITrash className="h-3.5 w-3.5" />清空分镜</button>
+              </span>
+            </div>
+            <textarea rows={8} className={taCls} placeholder={BOARD_PLACEHOLDER} value={project.script} onChange={(e) => patch((s) => Object.assign({}, s, { script: e.target.value }))} />
+            {busy && (<div className="mt-2 rounded-lg border border-amber-400/25 bg-amber-500/[0.07] p-2.5"><p className="flex items-center gap-1.5 text-[12px] text-amber-200"><ISpin className="h-3 w-3" />{eng.mode === "llm" ? "大模型流式生成中…" : "本地引擎解析人物 / 对白 / 场景中…"}</p>{stream && <p className="mt-1 max-h-16 overflow-hidden font-mono text-[11px] leading-4 text-amber-100/60">{stream}</p>}</div>)}
+            {savedAt && <p className="mt-1.5 text-[12px] text-zinc-600">已自动保存到本地 · {savedAt}</p>}
+            {project.script.trim() && <p className="mt-1 text-right text-[12px] text-emerald-400/80">分镜已就绪，配音与成片已同步</p>}
+          </div>
+        </div>
+      </Panel>
+      <ConfirmDialog open={dialog !== null} text={dialog ? dialog.text : ""} onConfirm={() => runClear(dialog ? dialog.kind : null)} onCancel={closeDialog} />
+    </>
+  );
+}
+
+function thumb(file, max) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, (max || 256) / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL("image/jpeg", 0.7));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error("图片解析失败")); };
+    img.src = url;
+  });
+}
+function CharacterLibrary({ notify }) {
+  const { project, commit, savedAt } = useProject();
+  const { playingKey, speak, stop } = useSpeech();
+  const [editing, setEditing] = useState(null);
+  const [q, setQ] = useState("");
+  const chars = project.chars;
+  const list = chars.filter((c) => !q.trim() || c.name.indexOf(q.trim()) >= 0 || c.look.indexOf(q.trim()) >= 0);
+  const usage = useMemo(() => { const m = {}; project.boards.forEach((b) => (b.roles || []).forEach((r) => { m[r] = (m[r] || 0) + 1; })); return m; }, [project.boards]);
+  const save = () => {
+    const f = editing.form;
+    if (!f.name.trim()) { notify("请填写角色名", "error"); return; }
+    if (editing.mode === "create") {
+      const nc = Object.assign({}, f, { id: uid("c"), locked: false, grad: GRADS[chars.length % GRADS.length] });
+      commit((s) => Object.assign({}, s, { chars: s.chars.concat([nc]) }), "角色「" + nc.name + "」已创建");
+    } else {
+      commit((s) => Object.assign({}, s, { chars: s.chars.map((c) => (c.id === f.id ? Object.assign({}, c, f) : c)) }), "角色「" + f.name + "」已更新");
+    }
+    setEditing(null);
+  };
+  return (
+    <Panel title="角色资产库" desc="锁定角色后，外貌锚点自动注入其出场的每个镜头" icon={<IChars />}
+      actions={<><button type="button" className={btnP} onClick={() => setEditing({ mode: "create", form: { name: "", gender: "女", look: "", persona: "", img: null } })}><IPlus className="h-3.5 w-3.5" />新建角色</button><button type="button" className={btnG + " hover:border-red-500/40 hover:text-red-400"} onClick={() => { stop(); commit((s) => Object.assign({}, s, { chars: [] }), "角色已清空，可撤销"); }}><ITrash className="h-3.5 w-3.5" />清空角色</button></>}>
+      <div className="relative mb-3"><span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-600"><ISearch className="h-3.5 w-3.5" /></span><input className={inputCls + " pl-9"} placeholder="搜索角色名或外貌关键词…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+      {list.length === 0 ? (
+        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-white/10 py-14 text-zinc-600"><IChars className="h-8 w-8" /><p className="text-[13px]">{chars.length ? "没有匹配的角色，换个关键词试试" : "还没有角色，点击右上角「新建角色」开始创建"}</p></div>
+      ) : (
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {list.map((c) => {
+            const on = playingKey === "char-" + c.id;
+            return (
+              <div key={c.id} className={"relative flex flex-col rounded-xl border bg-white/[0.03] p-4 " + (c.locked ? "border-violet-400/30" : "border-white/[0.08]")}>
+                {c.locked && <span className="absolute right-3 top-3 inline-flex items-center gap-1 rounded-full border border-violet-400/30 bg-violet-500/15 px-2 py-0.5 text-[11px] text-violet-200"><ILock className="h-3 w-3" />已锁定</span>}
+                <div className="flex items-center gap-3">
+                  {c.img ? <img src={c.img} alt={c.name} className="h-12 w-12 rounded-lg border border-white/10 object-cover" /> : <span className={"flex h-12 w-12 items-center justify-center rounded-lg bg-gradient-to-br text-[18px] font-semibold text-white " + c.grad}>{c.name.charAt(0)}</span>}
+                  <div><p className="text-[14px] font-semibold text-white">{c.name}</p><span className="mt-1 inline-block rounded-full border border-white/10 bg-white/[0.05] px-2 py-0.5 text-[11px] text-zinc-400">{c.gender} · 出场 {usage[c.name] || 0} 镜</span></div>
+                </div>
+                <div className="mt-3 space-y-1.5">
+                  <p className="line-clamp-2 text-[12.5px] leading-5 text-zinc-400"><span className="text-zinc-600">外貌：</span>{c.look || "—"}</p>
+                  <p className="line-clamp-2 text-[12.5px] leading-5 text-zinc-400"><span className="text-zinc-600">性格：</span>{c.persona || "—"}</p>
+                </div>
+                <div className="mt-4 flex items-center gap-2 border-t border-white/[0.06] pt-3">
+                  <button type="button" onClick={() => speak("char-" + c.id, c.name + "，" + c.gender + "。外貌：" + (c.look || "未填写") + "。性格：" + (c.persona || "未填写"))} className={btnG + " h-8 shrink-0 px-2 text-[12px] " + (on ? "border-violet-400/50 bg-violet-500/10 text-violet-300" : "")}>{on ? <IStop className="h-3 w-3" /> : <ISpeaker className="h-3.5 w-3.5" />}试听</button>
+                  <button type="button" onClick={() => commit((s) => Object.assign({}, s, { chars: s.chars.map((x) => (x.id === c.id ? Object.assign({}, x, { locked: !x.locked }) : x)) }), c.locked ? "已解锁「" + c.name + "」" : "已锁定「" + c.name + "」，锚点注入 " + (usage[c.name] || 0) + " 个镜头")} className={btnG + " h-8 flex-1 px-2 text-[12px] " + (c.locked ? "text-violet-300" : "")}>{c.locked ? <ILock className="h-3.5 w-3.5" /> : <IUnlock className="h-3.5 w-3.5" />}{c.locked ? "已锁定" : "锁定"}</button>
+                  <button type="button" onClick={() => setEditing({ mode: "edit", form: Object.assign({}, c) })} className={btnI} title="编辑角色"><IPencil /></button>
+                  <button type="button" onClick={() => commit((s) => Object.assign({}, s, { chars: s.chars.filter((x) => x.id !== c.id) }), "角色「" + c.name + "」已删除，可撤销")} className={btnI + " hover:border-red-500/40 hover:text-red-400"} title="删除角色"><ITrash /></button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {savedAt && chars.length > 0 && <p className="mt-4 text-[12px] text-zinc-600">已自动保存到本地 · {savedAt}</p>}
+      {editing && (
+        <Modal title={editing.mode === "create" ? "新建角色" : "编辑角色"} onClose={() => setEditing(null)}>
+          <div className="space-y-4">
+            <div className="grid grid-cols-[1fr_110px] gap-3">
+              <div><Label>角色名</Label><input className={inputCls} placeholder="如：林小满" value={editing.form.name} onChange={(e) => setEditing((s) => Object.assign({}, s, { form: Object.assign({}, s.form, { name: e.target.value }) }))} /></div>
+              <div><Label>性别</Label><select className={selectCls} value={editing.form.gender} onChange={(e) => setEditing((s) => Object.assign({}, s, { form: Object.assign({}, s.form, { gender: e.target.value }) }))}>{GENDERS.map((g) => (<option key={g} value={g}>{g}</option>))}</select></div>
+            </div>
+            <div><Label>外貌描述（锁定后作为形象锚点）</Label><textarea rows={3} className={taCls} placeholder="发型、瞳色、服饰、标志性特征…" value={editing.form.look} onChange={(e) => setEditing((s) => Object.assign({}, s, { form: Object.assign({}, s.form, { look: e.target.value }) }))} /></div>
+            <div><Label>性格描述</Label><textarea rows={3} className={taCls} placeholder="性格关键词、说话风格、行为习惯…" value={editing.form.persona} onChange={(e) => setEditing((s) => Object.assign({}, s, { form: Object.assign({}, s.form, { persona: e.target.value }) }))} /></div>
+            <div>
+              <Label>参考图（压缩后本地持久化）</Label>
+              {editing.form.img ? (
+                <div className="relative"><img src={editing.form.img} alt="参考图" className="h-32 w-full rounded-lg border border-white/10 object-cover" /><button type="button" onClick={() => setEditing((s) => Object.assign({}, s, { form: Object.assign({}, s.form, { img: null }) }))} className={btnI + " absolute right-2 top-2 bg-black/60"} aria-label="移除参考图"><IX /></button></div>
+              ) : (
+                <UploadZone compact accept="image/*" label="上传角色参考图" hint="自动压缩为 256px 缩略图存入本地，刷新不丢失" onFiles={async (fs) => { try { const d = await thumb(fs[0], 256); setEditing((s) => Object.assign({}, s, { form: Object.assign({}, s.form, { img: d }) })); } catch (e) { notify("图片解析失败，请换一张", "error"); } }} />
+              )}
+            </div>
+            <div className="flex justify-end gap-2 pt-1"><button type="button" className={btnG} onClick={() => setEditing(null)}>取消</button><button type="button" className={btnP} onClick={save}><ICheck className="h-3.5 w-3.5" />保存角色</button></div>
+          </div>
+        </Modal>
+      )}
+    </Panel>
+  );
+}
+
+function StoryboardStudio({ notify }) {
+  const { project, commit, setBoards, savedAt, resetPreview } = useProject();
+  const { playingKey, speak, stop } = useSpeech();
+  const boards = project.boards;
+  const [sel, setSel] = useState(boards.length ? boards[0].id : null);
+  const [drag, setDrag] = useState(null);
+  const [q, setQ] = useState("");
+  const [filter, setFilter] = useState("全部");
+  const [bulk, setBulk] = useState([]);
+  const current = boards.find((b) => b.id === sel) || null;
+  const total = boards.reduce((a, b) => a + b.dur, 0);
+  const visible = boards.filter((b) => (filter === "全部" || b.shot === filter) && (!q.trim() || b.desc.indexOf(q.trim()) >= 0 || b.line.indexOf(q.trim()) >= 0));
+  const anchors = (b) => project.chars.filter((c) => c.locked && (b.roles || []).indexOf(c.name) >= 0 && c.look);
+  const upd = (id, p) => setBoards((bs) => bs.map((b) => (b.id === id ? Object.assign({}, b, p) : b)));
+  const remove = (id) => { const next = boards.filter((b) => b.id !== id); setBoards(next, "分镜已删除，可撤销"); if (sel === id) setSel(next.length ? next[0].id : null); };
+  const add = () => { const nb = { id: uid("b"), no: boards.length + 1, scene: current ? current.scene : 1, dur: 3, shot: "中景", move: "固定", desc: "", line: "", roles: [] }; setBoards((bs) => bs.concat([nb]), "已新增空白分镜"); setSel(nb.id); };
+  const insert = (id) => { const i = boards.findIndex((b) => b.id === id); const src = boards[i]; const nb = { id: uid("b"), no: i + 2, scene: src.scene, dur: 2.5, shot: "近景", move: "固定", desc: src.desc, line: "", roles: src.roles }; const next = boards.slice(); next.splice(i + 1, 0, nb); setBoards(next, "已在当前镜头后插入"); setSel(nb.id); };
+  const split = (id) => { const i = boards.findIndex((b) => b.id === id); const src = boards[i]; const half = Math.max(1, Math.round((src.dur / 2) * 2) / 2); const a = Object.assign({}, src, { dur: half }); const b = Object.assign({}, src, { id: uid("b"), dur: Math.max(1, src.dur - half), shot: "近景", line: "" }); const next = boards.slice(); next.splice(i, 1, a, b); setBoards(next, "已拆分为两个镜头"); setSel(b.id); };
+  const regen = (id) => { const b = boards.find((x) => x.id === id); if (!b) return; const s2 = SHOTS[(SHOTS.indexOf(b.shot) + 1) % SHOTS.length]; const m2 = MOVES[(MOVES.indexOf(b.move) + 1) % MOVES.length]; upd(id, { shot: s2, move: m2 }); notify("本镜已重新生成为 " + s2 + " · " + m2); };
+  const reorder = (from, to) => { if (from === null || from === to) return; const next = boards.slice(); const m = next.splice(from, 1)[0]; next.splice(to, 0, m); setBoards(next); setDrag(null); };
+  const autoSplit = () => {
+    if (!project.source.trim()) { notify("请先生成剧本", "error"); return; }
+    let res; try { res = adapt(project.source, project.genre, project.params); } catch (e) { res = { shots: [] }; }
+    if (!res.shots.length) { notify("未能从原文识别出镜头，请补充内容", "error"); return; }
+    stop();
+    const next = res.shots.map((s, i) => Object.assign({}, s, { id: uid("b"), no: i + 1 }));
+    commit((s) => Object.assign({}, s, { boards: next, script: screenplay("【" + s.genre + "漫剧 · 第1集 · " + s.title + "】", next), dub: deriveDub(next, s.dub) }));
+    resetPreview();
+    setSel(next[0].id);
+    notify("已按原文拆分出 " + next.length + " 个镜头，可撤销");
+  };
+  const fit = (target) => { if (!boards.length || !total) return; const k = target / total; setBoards((bs) => bs.map((b) => Object.assign({}, b, { dur: Math.max(1, Math.min(12, Math.round(b.dur * k * 2) / 2)) })), "已把总时长调整为约 " + target + "s"); };
+
+  return (
+    <Panel title="分镜工坊" desc="卡片可编辑、拖拽排序、拆分插入，改动实时同步配音与成片" icon={<IBoard />}
+      actions={<><button type="button" className={btnP} onClick={autoSplit}><ISpark className="h-3.5 w-3.5" />AI自动拆镜</button><button type="button" className={btnG} onClick={add}><IPlus className="h-3.5 w-3.5" />新增分镜</button><button type="button" className={btnG + " hover:border-red-500/40 hover:text-red-400"} onClick={() => { stop(); setBoards([], "分镜已清空，可撤销"); setSel(null); setBulk([]); }}><ITrash className="h-3.5 w-3.5" />清空分镜</button></>}>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[170px] flex-1"><span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-600"><ISearch className="h-3.5 w-3.5" /></span><input className={inputCls + " pl-9"} placeholder="搜索画面描述或台词…" value={q} onChange={(e) => setQ(e.target.value)} /></div>
+        {["全部"].concat(SHOTS).map((s) => (<button key={s} type="button" className={chip(filter === s)} onClick={() => setFilter(s)}>{s}</button>))}
+        <span className="ml-auto flex items-center gap-1.5 rounded-lg border border-cyan-400/25 bg-cyan-500/10 px-2.5 py-1.5 font-mono text-[12px] text-cyan-200"><IClock className="h-3.5 w-3.5" />{boards.length} 镜 · {total.toFixed(1)}s</span>
+        {bulk.length > 0 && <button type="button" className={btnG + " border-red-500/30 text-red-300"} onClick={() => { const next = boards.filter((b) => bulk.indexOf(b.id) < 0); setBoards(next, "已删除 " + bulk.length + " 个镜头，可撤销"); setBulk([]); if (!next.find((b) => b.id === sel)) setSel(next.length ? next[0].id : null); }}><ITrash className="h-3.5 w-3.5" />删除所选 {bulk.length}</button>}
+      </div>
+      {boards.length > 0 && (
+        <div className="mb-4 rounded-xl border border-white/[0.08] bg-white/[0.02] p-3">
+          <div className="mb-2 flex items-center justify-between"><span className="text-[11px] tracking-[0.2em] text-zinc-600">TIMELINE</span><span className="flex gap-1.5">{[20, 30, 45, 60].map((t) => (<button key={t} type="button" onClick={() => fit(t)} className="cursor-pointer rounded border border-white/10 bg-white/[0.03] px-1.5 py-0.5 font-mono text-[11px] text-zinc-400 hover:border-violet-400/40 hover:text-violet-200">{t}s</button>))}</span></div>
+          <div className="flex h-9 w-full overflow-hidden rounded-lg border border-white/10">
+            {boards.map((b, i) => { const pal = palOf(b, 0); return (
+              <button key={b.id} type="button" onClick={() => setSel(b.id)} title={"#" + (i + 1) + " " + b.shot + " " + b.dur + "s"} className="relative h-full cursor-pointer overflow-hidden border-r border-black/40 last:border-r-0" style={{ width: (b.dur / total) * 100 + "%", background: "linear-gradient(160deg," + pal.sky[0] + "," + pal.sky[1] + ")", outline: sel === b.id ? "2px solid " + pal.accent : "none", outlineOffset: "-2px" }}>
+                <span className="absolute inset-x-0 bottom-0 h-1" style={{ background: pal.accent, opacity: 0.85 }} />
+                <span className="absolute inset-0 flex items-center justify-center font-mono text-[10px] text-white/70">{i + 1}</span>
+              </button>); })}
+          </div>
+        </div>
+      )}
+      <div className="grid gap-4 lg:grid-cols-[300px_1fr]">
+        <div className="vf-scroll flex max-h-[560px] flex-col gap-2 overflow-y-auto pr-1">
+          {visible.length === 0 && <div className="rounded-xl border border-dashed border-white/10 py-10 text-center text-[12.5px] text-zinc-600">{boards.length ? "没有匹配的镜头" : "暂无分镜，点击下方按钮新增"}</div>}
+          {visible.map((b) => {
+            const i = boards.findIndex((x) => x.id === b.id);
+            const on = playingKey === "board-" + b.id;
+            const warn = !b.line || !b.desc || b.dur > 8;
+            const ac = anchors(b);
+            return (
+              <div key={b.id} draggable onDragStart={() => setDrag(i)} onDragOver={(e) => e.preventDefault()} onDrop={() => reorder(drag, i)} onClick={() => setSel(b.id)}
+                className={"group relative cursor-pointer overflow-hidden rounded-xl border transition-all " + (sel === b.id ? "border-violet-400/40 bg-violet-500/[0.08]" : "border-white/[0.08] bg-white/[0.02] hover:border-white/20") + (drag === i ? " opacity-50" : "")}>
+                <div className="flex">
+                  <div className="w-[86px] shrink-0 border-r border-white/[0.06]"><ShotFrame board={b} className="h-full w-full" badge={false} /></div>
+                  <div className="min-w-0 flex-1 p-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-1.5 font-mono text-[12px] text-zinc-300"><IGrip className="h-3.5 w-3.5 text-zinc-600" />#{i + 1}<span className="rounded-full border border-white/10 bg-white/[0.05] px-1.5 text-[11px] text-zinc-400">{b.dur}s</span>{warn && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" title="该镜头需检查" />}</span>
+                      <span className="flex items-center gap-1">
+                        <input type="checkbox" aria-label="选择镜头" checked={bulk.indexOf(b.id) >= 0} onClick={(e) => e.stopPropagation()} onChange={(e) => setBulk((s) => (e.target.checked ? s.concat([b.id]) : s.filter((x) => x !== b.id)))} className="h-3.5 w-3.5 cursor-pointer appearance-none rounded border border-white/20 bg-white/[0.04] checked:border-violet-400 checked:bg-violet-500" />
+                        <button type="button" title={on ? "停止朗读" : "朗读台词"} onClick={(e) => { e.stopPropagation(); speak("board-" + b.id, b.line, PRESETS[voiceOf(roleOf(b.line))]); }} className={"flex h-6 w-6 items-center justify-center rounded-md " + (on ? "bg-violet-500/15 text-violet-300" : "text-zinc-600 hover:bg-violet-500/10 hover:text-violet-300")}>{on ? <IStop className="h-3 w-3" /> : <ISpeaker className="h-3.5 w-3.5" />}</button>
+                        <button type="button" title="删除分镜" onClick={(e) => { e.stopPropagation(); remove(b.id); }} className="flex h-6 w-6 items-center justify-center rounded-md text-zinc-600 hover:bg-red-500/10 hover:text-red-400"><ITrash className="h-3.5 w-3.5" /></button>
+                      </span>
+                    </div>
+                    <p className="mt-1 line-clamp-2 text-[12.5px] leading-5 text-zinc-400">{b.desc || "（未填写画面描述）"}</p>
+                    <p className="mt-0.5 line-clamp-1 text-[12px] text-zinc-600">{b.line || "（无台词）"}</p>
+                    <div className="mt-1.5 flex flex-wrap gap-1">
+                      <span className="rounded border border-white/10 bg-white/[0.04] px-1.5 text-[11px] text-violet-300/90">{b.shot}</span>
+                      <span className="rounded border border-white/10 bg-white/[0.04] px-1.5 text-[11px] text-zinc-400">运镜 · {b.move}</span>
+                      {ac.length > 0 && <span className="rounded border border-cyan-400/25 bg-cyan-500/10 px-1.5 text-[11px] text-cyan-200">形象锁 ×{ac.length}</span>}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+          <button type="button" className={btnG + " w-full shrink-0"} onClick={add}><IPlus className="h-3.5 w-3.5" />新增分镜</button>
+        </div>
+        <div className="min-w-0">
+          {current ? (
+            <>
+              <div className="relative overflow-hidden rounded-xl border border-white/10" style={{ aspectRatio: "16 / 9" }}>
+                <ShotFrame board={current} className="h-full w-full" />
+                <span className="absolute left-3 top-3 rounded-md border border-white/10 bg-black/60 px-2 py-0.5 font-mono text-[11px] text-zinc-200">分镜 #{boards.findIndex((b) => b.id === current.id) + 1} · 场{current.scene}</span>
+                {current.line && <p className="absolute inset-x-4 bottom-4 rounded-lg bg-black/60 px-3 py-2 text-center text-[13px] text-zinc-100">{current.line}</p>}
+              </div>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button type="button" className={btnG} onClick={() => regen(current.id)}><IWand className="h-3.5 w-3.5" />重新生成本镜</button>
+                <button type="button" className={btnG} onClick={() => insert(current.id)}><IPlus className="h-3.5 w-3.5" />在此后插入</button>
+                <button type="button" className={btnG} onClick={() => split(current.id)}><ISplit className="h-3.5 w-3.5" />拆分镜头</button>
+                <button type="button" className={btnG} onClick={() => speak("board-" + current.id, current.line, PRESETS[voiceOf(roleOf(current.line))])}><ISpeaker className="h-3.5 w-3.5" />朗读台词</button>
+              </div>
+              <div className="mt-4 grid grid-cols-3 gap-3">
+                <div><Label>景别</Label><select className={selectCls} value={current.shot} onChange={(e) => upd(current.id, { shot: e.target.value })}>{SHOTS.map((s) => (<option key={s} value={s}>{s}</option>))}</select></div>
+                <div><Label>运镜</Label><select className={selectCls} value={current.move} onChange={(e) => upd(current.id, { move: e.target.value })}>{MOVES.map((m) => (<option key={m} value={m}>{m}</option>))}</select></div>
+                <div><Label>时长（秒）</Label><input type="number" min="0.5" max="30" step="0.5" className={inputCls} value={current.dur} onChange={(e) => upd(current.id, { dur: Number(e.target.value) || 0.5 })} /></div>
+              </div>
+              <div className="mt-4"><Label>画面描述</Label><textarea rows={2} className={taCls} placeholder="描述这个镜头的画面内容、光线、氛围…" value={current.desc} onChange={(e) => upd(current.id, { desc: e.target.value })} /></div>
+              <div className="mt-3"><Label>台词</Label><textarea rows={2} className={taCls} placeholder="该镜头对应的角色台词或旁白…" value={current.line} onChange={(e) => upd(current.id, { line: e.target.value })} /></div>
+              {anchors(current).length > 0 && (
+                <div className="mt-3 rounded-lg border border-cyan-400/25 bg-cyan-500/[0.07] p-3">
+                  <p className="mb-1 flex items-center gap-1.5 text-[12px] font-medium text-cyan-200"><ILock className="h-3 w-3" />已应用形象锚点</p>
+                  {anchors(current).map((c) => (<p key={c.id} className="text-[12px] leading-5 text-cyan-100/70">{c.name}：{c.look}</p>))}
+                </div>
+              )}
+            </>
+          ) : (
+            <div className="flex h-full min-h-[240px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-white/10 text-zinc-600"><IBoard className="h-8 w-8" /><p className="text-[13px]">选择左侧分镜进行预览与编辑</p></div>
+          )}
+        </div>
+      </div>
+      {savedAt && <p className="mt-4 text-[12px] text-zinc-600">已自动保存到本地 · {savedAt}</p>}
+    </Panel>
+  );
+}
+
+function DubbingStudio({ notify }) {
+  const { project, commit, patch, savedAt } = useProject();
+  const { playingKey, speak, speakSequence, stop } = useSpeech();
+  const rows = project.dub.map((d) => ({ d: d, b: project.boards.find((b) => b.id === d.boardId) })).filter((r) => r.b);
+  const upd = (id, p) => patch((s) => Object.assign({}, s, { dub: s.dub.map((d) => (d.boardId === id ? Object.assign({}, d, p) : d)) }));
+  return (
+    <Panel title="配音工坊" desc="台词由分镜自动派生，音色 / 语速 / 音调实时试听" icon={<IMic />}
+      actions={<><button type="button" className={btnP} onClick={() => speakSequence("dub-all", rows.map((r) => ({ text: r.b.line, pitch: r.d.pitch, rate: r.d.rate })), 500)}><IPlay className="h-3.5 w-3.5" />连续试听全部</button><button type="button" className={btnG + " hover:border-red-500/40 hover:text-red-400"} onClick={() => { stop(); commit((s) => Object.assign({}, s, { dub: s.dub.map((d) => Object.assign({}, d, { voice: "磁性旁白男声", pitch: 0.7, rate: 0.85, audio: null })) }), "配音设置已重置，可撤销"); }}><ITrash className="h-3.5 w-3.5" />重置配音</button></>}>
+      {rows.length === 0 ? (
+        <div className="flex flex-col items-center gap-3 rounded-xl border border-dashed border-white/10 py-12 text-zinc-600"><IMic className="h-8 w-8" /><p className="text-[13px]">还没有分镜台词，请先在剧本工坊生成或新增镜头</p></div>
+      ) : (
+        <div className="space-y-3">
+          {rows.map((r, i) => {
+            const on = playingKey === "dub-" + r.d.boardId;
+            return (
+              <div key={r.d.boardId} className="rounded-xl border border-white/[0.08] bg-white/[0.02] p-4">
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="shrink-0 rounded-md border border-violet-400/30 bg-violet-500/10 px-2 py-1 font-mono text-[12px] text-violet-200">#{i + 1}</span>
+                  <input className={inputCls + " w-[110px] shrink-0"} value={r.d.role} aria-label="配音角色" onChange={(e) => upd(r.d.boardId, { role: e.target.value })} />
+                  <p className="min-w-[150px] flex-1 text-[13px] leading-5 text-zinc-200">{r.b.line || "（该镜头无台词）"}</p>
+                  <select className={selectCls + " w-[140px] shrink-0"} value={r.d.voice} aria-label="音色" onChange={(e) => { const v = e.target.value; upd(r.d.boardId, { voice: v, pitch: PRESETS[v].pitch, rate: PRESETS[v].rate }); }}>{VOICES.map((v) => (<option key={v} value={v}>{v}</option>))}</select>
+                  <button type="button" onClick={() => speak("dub-" + r.d.boardId, r.b.line, { pitch: r.d.pitch, rate: r.d.rate })} className={btnI + (on ? " border-violet-400/40 bg-violet-500/10 text-violet-300" : "")} title={on ? "停止试听" : "播放试听"}>{on ? <IStop /> : <IPlay className="h-3.5 w-3.5" />}</button>
+                  <label title="记录自定义音频" className={btnI}><IUpload className="h-3.5 w-3.5" /><input type="file" accept="audio/*" className="hidden" onChange={(e) => { const f = e.target.files && e.target.files[0]; if (f) { upd(r.d.boardId, { audio: f.name }); notify("已记录自定义音频：" + f.name); } e.target.value = ""; }} /></label>
+                </div>
+                <div className="mt-3 grid gap-4 sm:grid-cols-2">
+                  <Slider label="音调 pitch" value={r.d.pitch} min={0.5} max={2} step={0.05} onChange={(v) => upd(r.d.boardId, { pitch: v })} />
+                  <Slider label="语速 rate" value={r.d.rate} min={0.5} max={2} step={0.05} onChange={(v) => upd(r.d.boardId, { rate: v })} />
+                </div>
+                {r.d.audio && <p className="mt-2 flex items-center gap-1.5 text-[12px] text-violet-300/90"><ICheck className="h-3 w-3" />自定义音频：{r.d.audio}</p>}
+                {on && <p className="mt-2 text-[12px] text-zinc-500">正在试听「{r.d.voice}」· {r.d.role}…</p>}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {savedAt && rows.length > 0 && <p className="mt-4 text-[12px] text-zinc-600">已自动保存到本地 · {savedAt}</p>}
+      <p className="mt-3 text-[12px] leading-5 text-zinc-600">试听由浏览器 Web Speech API 实时合成，中文朗读，无需外部音频文件；台词随分镜自动增删同步。</p>
+    </Panel>
+  );
+}
+
+const VTABS = [{ key: "t2v", label: "文生视频" }, { key: "i2v", label: "图生视频" }, { key: "edit", label: "视频编辑" }, { key: "merge", label: "视频拼接" }];
+function VideoStudio({ notify, tab, setTab }) {
+  const [t2v, setT2v] = useState("");
+  const [img, setImg] = useState(null);
+  const [i2v, setI2v] = useState("");
+  const [vid, setVid] = useState(null);
+  const [cmd, setCmd] = useState("");
+  const [clips, setClips] = useState([]);
+  const [drag, setDrag] = useState(null);
+  const { playingKey, speak } = useSpeech();
+  const on = playingKey === "t2v";
+  const reorder = (from, to) => { if (from === null || from === to) return; setClips((cs) => { const n = cs.slice(); const m = n.splice(from, 1)[0]; n.splice(to, 0, m); return n; }); setDrag(null); };
+  return (
+    <Panel title="视频工坊" desc="整合文生视频、图生视频、视频编辑、视频拼接四大能力" icon={<IFilm />}>
+      <div className="vf-scroll mb-5 flex gap-2 overflow-x-auto border-b border-white/[0.06] pb-px">
+        {VTABS.map((t) => (<button key={t.key} type="button" onClick={() => setTab(t.key)} className={"shrink-0 cursor-pointer rounded-t-lg border-b-2 px-4 py-2.5 text-[13px] font-medium transition-all " + (tab === t.key ? "border-violet-400 text-violet-200" : "border-transparent text-zinc-500 hover:text-zinc-300")}>{t.label}</button>))}
+      </div>
+      {tab === "t2v" && (
+        <div className="animate-fade-up space-y-4">
+          <div>
+            <Label>画面描述</Label>
+            <textarea rows={4} className={taCls} placeholder="描述你想要的画面，例如：雨夜古城，白衣少女撑油纸伞走过青石板路，灯笼在雨中摇曳，镜头缓慢推进…" value={t2v} onChange={(e) => setT2v(e.target.value)} />
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[12px] text-zinc-600">建议包含：主体、场景、光线、运镜方式</p>
+              <button type="button" onClick={() => speak("t2v", t2v)} className={btnG + " h-8 px-2.5 text-[12px] " + (on ? "border-violet-400/50 bg-violet-500/10 text-violet-300" : "")}>{on ? <IStop className="h-3 w-3" /> : <ISpeaker className="h-3.5 w-3.5" />}{on ? "停止朗读" : "朗读描述"}</button>
+            </div>
+          </div>
+          <div className="flex justify-end"><button type="button" className={btnP} onClick={() => { if (!t2v.trim()) { notify("请先输入画面描述", "error"); return; } notify("已提交文生视频任务，云端渲染能力开发中"); }}><ISpark className="h-3.5 w-3.5" />生成视频</button></div>
+          <div><Label>生成结果</Label><Placeholder label="文生视频结果" /></div>
+        </div>
+      )}
+      {tab === "i2v" && (
+        <div className="animate-fade-up space-y-4">
+          <div><Label>上传图片</Label>
+            {img ? (<div className="relative"><img src={img.url} alt="待生成" className="max-h-64 w-full rounded-xl border border-white/10 bg-[#0b0b10] object-contain" /><button type="button" onClick={() => setImg(null)} className={btnI + " absolute right-2 top-2 bg-black/60"} aria-label="移除图片"><IX /></button><p className="mt-1.5 text-[12px] text-zinc-500">{img.name}</p></div>)
+              : <UploadZone accept="image/*" label="点击或拖拽上传图片" hint="支持 JPG / PNG / WebP，AI 将让这张图动起来" onFiles={(fs) => setImg({ name: fs[0].name, url: URL.createObjectURL(fs[0]) })} />}
+          </div>
+          <div><Label>动效描述（可选）</Label><textarea rows={2} className={taCls} placeholder="告诉 AI 画面该怎么动…" value={i2v} onChange={(e) => setI2v(e.target.value)} /></div>
+          <div className="flex justify-end"><button type="button" className={btnP} onClick={() => { if (!img) { notify("请先上传一张图片", "error"); return; } notify("已提交图生视频任务，云端渲染能力开发中"); }}><ISpark className="h-3.5 w-3.5" />生成视频</button></div>
+          <div><Label>生成结果</Label><Placeholder label="图生视频结果" /></div>
+        </div>
+      )}
+      {tab === "edit" && (
+        <div className="animate-fade-up space-y-4">
+          <div><Label>上传视频</Label>
+            {vid ? (<div className="relative"><video src={vid.url} controls className="max-h-64 w-full rounded-xl border border-white/10 bg-black" /><button type="button" onClick={() => setVid(null)} className={btnI + " absolute right-2 top-2 bg-black/60"} aria-label="移除视频"><IX /></button><p className="mt-1.5 text-[12px] text-zinc-500">{vid.name}</p></div>)
+              : <UploadZone accept="video/*" label="点击或拖拽上传视频" hint="支持 MP4 / MOV / WebM" onFiles={(fs) => setVid({ name: fs[0].name, url: URL.createObjectURL(fs[0]) })} />}
+          </div>
+          <div><Label>文字指令</Label><input className={inputCls} placeholder="例如：把晴天改成雨天" value={cmd} onChange={(e) => setCmd(e.target.value)} /><div className="mt-2 flex flex-wrap gap-2">{EDIT_PRESETS.map((p) => (<button key={p} type="button" className={chip(cmd === p)} onClick={() => setCmd(p)}>{p}</button>))}</div></div>
+          <div className="flex justify-end"><button type="button" className={btnP} onClick={() => { if (!vid) { notify("请先上传需要编辑的视频", "error"); return; } if (!cmd.trim()) { notify("请输入编辑指令", "error"); return; } notify("已提交视频编辑任务，云端渲染能力开发中"); }}><ISpark className="h-3.5 w-3.5" />编辑视频</button></div>
+          <div><Label>编辑前后对比</Label><div className="grid gap-3 sm:grid-cols-2"><div><p className="mb-1.5 text-[12px] text-zinc-500">编辑前</p>{vid ? <video src={vid.url} controls className="w-full rounded-xl border border-white/10 bg-black" /> : <Placeholder label="原视频" />}</div><div><p className="mb-1.5 text-[12px] text-zinc-500">编辑后</p><Placeholder label="编辑后效果" /></div></div></div>
+        </div>
+      )}
+      {tab === "merge" && (
+        <div className="animate-fade-up space-y-4">
+          <UploadZone accept="video/*" multiple label="点击或拖拽上传多个视频片段" hint="支持一次选择多个文件，上传后可拖拽调整顺序" onFiles={(fs) => setClips((cs) => cs.concat(fs.map((f) => ({ id: uid("clip"), name: f.name, url: URL.createObjectURL(f), transition: "淡入淡出" }))))} />
+          {clips.length > 0 && (
+            <div><Label>片段顺序（拖拽调整）</Label><div className="space-y-2">{clips.map((c, i) => (
+              <div key={c.id} draggable onDragStart={() => setDrag(i)} onDragOver={(e) => e.preventDefault()} onDrop={() => reorder(drag, i)} className={"flex flex-wrap items-center gap-3 rounded-xl border border-white/[0.08] bg-white/[0.02] p-3" + (drag === i ? " opacity-50" : "")}>
+                <IGrip className="h-4 w-4 shrink-0 cursor-grab text-zinc-600" /><span className="w-6 shrink-0 font-mono text-[12px] text-violet-300">{i + 1}</span>
+                <video src={c.url} className="h-10 w-16 shrink-0 rounded-md border border-white/10 bg-black object-cover" muted />
+                <span className="min-w-[100px] flex-1 truncate text-[13px] text-zinc-300">{c.name}</span>
+                <select className={selectCls + " h-9 w-[120px] shrink-0"} value={c.transition} onChange={(e) => setClips((cs) => cs.map((x) => (x.id === c.id ? Object.assign({}, x, { transition: e.target.value }) : x)))}>{TRANSITIONS.map((t) => (<option key={t} value={t}>{t}</option>))}</select>
+                <button type="button" onClick={() => setClips((cs) => cs.filter((x) => x.id !== c.id))} className={btnI + " hover:border-red-500/40 hover:text-red-400"}><ITrash /></button>
+              </div>))}</div></div>
+          )}
+          <div className="flex justify-end"><button type="button" className={btnP} onClick={() => { if (clips.length < 2) { notify("请至少上传 2 个视频片段再进行拼接", "error"); return; } notify("已提交拼接任务，云端渲染能力开发中"); }}><IConcat className="h-4 w-4" />开始拼接</button></div>
+          <div><Label>拼接结果</Label><Placeholder label="拼接完成的视频" /></div>
+        </div>
+      )}
+    </Panel>
+  );
+}
+
+function ExportStudio({ notify }) {
+  const { project, commit, patch, previewReset } = useProject();
+  const { muted } = useSpeech();
+  const boards = project.boards;
+  const cfg = project.exportCfg;
+  const [playing, setPlaying] = useState(false);
+  const [opts, setOpts] = useState(DEFAULT_OPTS);
+  const [tick, setTick] = useState({ i: 0, t: 0 });
+  const api = useRef(null);
+  const total = boards.reduce((a, b) => a + b.dur, 0);
+  const onTick = useCallback((i, t) => setTick((p) => (p.i === i && Math.abs(p.t - t) < 0.1 ? p : { i: i, t: t })), []);
+  const onEnd = useCallback(() => setPlaying(false), []);
+  const setO = (k, v) => setOpts((o) => Object.assign({}, o, { [k]: v }));
+  const setCfg = (k, v) => patch((s) => Object.assign({}, s, { exportCfg: Object.assign({}, s.exportCfg, { [k]: v }) }));
+
+  useEffect(() => {
+    setPlaying(false);
+    setTick({ i: 0, t: 0 });
+    if (api.current) api.current.reset();
+  }, [previewReset]);
+
+  const download = (name, text, mime) => {
+    const blob = new Blob([text], { type: mime });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob); a.download = name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1200);
+  };
+  const exportJSON = () => { download((project.title || "vidflow") + "-工程.json", JSON.stringify(project, null, 2), "application/json"); notify("工程 JSON 已导出"); };
+  const exportSRT = () => {
+    if (!boards.length) { notify("没有分镜可导出字幕", "error"); return; }
+    const fmt = (t) => { const ms = Math.round((t % 1) * 1000); const s = Math.floor(t) % 60; const m = Math.floor(t / 60) % 60; const h = Math.floor(t / 3600); return [h, m, s].map((x) => String(x).padStart(2, "0")).join(":") + "," + String(ms).padStart(3, "0"); };
+    let t = 0; let n = 0; const out = [];
+    boards.forEach((b) => { if (b.line) { n += 1; out.push(n + "\n" + fmt(t) + " --> " + fmt(t + b.dur) + "\n" + b.line + "\n"); } t += b.dur; });
+    download((project.title || "vidflow") + ".srt", out.join("\n"), "text/plain;charset=utf-8");
+    notify("已导出 " + n + " 条 SRT 字幕");
+  };
+  const doExport = () => {
+    if (!boards.length) { notify("没有分镜可导出，请先生成", "error"); return; }
+    const name = (project.title || "未命名") + " · " + cfg.ratio + " · " + boards.length + "镜.mp4";
+    commit((s) => Object.assign({}, s, { history: [{ id: uid("h"), name: name, ratio: cfg.ratio, res: cfg.res, time: new Date().toLocaleString("zh-CN", { hour12: false }) }].concat(s.history).slice(0, 12) }), "已加入导出队列：" + name);
+  };
+  let acc = 0;
+  const starts = boards.map((b) => { const v = acc; acc += b.dur; return v; });
+
+  return (
+    <Panel title="成片导出" desc="Canvas 动态分镜成片：真实运镜、转场、字幕与配音" icon={<IExport />}
+      actions={<button type="button" className={btnG} onClick={exportJSON}><IDownload className="h-3.5 w-3.5" />导出工程 JSON</button>}>
+      <div className="grid gap-6 lg:grid-cols-[1fr_320px]">
+        <div>
+          <div className="flex items-center justify-center rounded-xl border border-white/[0.06] bg-white/[0.02] p-4">
+            <div className="relative overflow-hidden rounded-xl border border-white/10 bg-[#0b0a10]" style={{ aspectRatio: cfg.ratio === "9:16" ? "9 / 16" : "16 / 9", height: cfg.ratio === "9:16" ? 380 : undefined, width: cfg.ratio === "16:9" ? "100%" : undefined, maxWidth: 620 }}>
+              <FilmCanvas boards={boards} opts={opts} playing={playing} onTick={onTick} onEnd={onEnd} apiRef={api} resetSeq={previewReset} />
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <button type="button" className={btnP} onClick={() => { if (!boards.length) { notify("没有分镜可播放", "error"); return; } setPlaying((v) => !v); }}>{playing ? <IPause className="h-3.5 w-3.5" /> : <IPlay className="h-3.5 w-3.5" />}{playing ? "暂停" : "播放成片"}</button>
+            <button type="button" className={btnG} onClick={() => { setPlaying(false); if (api.current) api.current.reset(); setTick({ i: 0, t: 0 }); }}><IStop className="h-3.5 w-3.5" />回到开头</button>
+            <button type="button" className={btnG} onClick={exportSRT}><IDownload className="h-3.5 w-3.5" />导出 SRT</button>
+            <span className="ml-auto font-mono text-[12px] text-cyan-200">#{boards.length ? tick.i + 1 : 0}/{boards.length} · {tick.t.toFixed(1)}/{total.toFixed(1)}s</span>
+          </div>
+          {muted && <p className="mt-2 text-[12px] text-amber-300/80">全局静音已开启，成片播放不会朗读台词，点击顶部喇叭可恢复。</p>}
+          {boards.length > 0 ? (
+            <div className="mt-3 flex h-8 overflow-hidden rounded-lg border border-white/10">
+              {boards.map((b, i) => { const pal = palOf(b, opts.hue); return (
+                <button key={b.id} type="button" title={"跳到 #" + (i + 1)} onClick={() => { if (api.current) api.current.seek(starts[i]); setTick({ i: i, t: starts[i] }); }} className="h-full cursor-pointer border-r border-black/40 last:border-r-0" style={{ width: (b.dur / (total || 1)) * 100 + "%", background: "linear-gradient(160deg," + pal.sky[0] + "," + pal.sky[1] + ")", outline: i === tick.i ? "2px solid " + pal.accent : "none", outlineOffset: "-2px" }} />); })}
+            </div>
+          ) : (
+            <div className="mt-3 flex h-8 items-center justify-center rounded-lg border border-dashed border-white/10 text-[11.5px] text-zinc-600">时间轴为空 · 生成分镜后可在此跳转</div>
+          )}
+        </div>
+        <div className="space-y-4">
+          <div className="rounded-xl border border-violet-400/20 bg-violet-500/[0.05] p-3">
+            <p className="mb-3 text-[11px] tracking-[0.2em] text-violet-300/80">实时画面控制台</p>
+            <div className="space-y-3">
+              <Slider label="运镜幅度" value={opts.motion} min={0.2} max={2} step={0.1} onChange={(v) => setO("motion", v)} />
+              <Slider label="播放速度" value={opts.speed} min={0.5} max={2} step={0.1} suffix="×" onChange={(v) => setO("speed", v)} />
+              <Slider label="胶片颗粒" value={opts.grain} min={0} max={1} step={0.05} onChange={(v) => setO("grain", v)} />
+              <Slider label="暗角强度" value={opts.vignette} min={0} max={1} step={0.05} onChange={(v) => setO("vignette", v)} />
+              <Slider label="字幕字号" value={opts.subSize} min={0.03} max={0.07} step={0.005} onChange={(v) => setO("subSize", v)} />
+              <Slider label="配色偏移" value={opts.hue} min={0} max={3} step={1} onChange={(v) => setO("hue", v)} />
+              <div><Label className="mb-1">转场</Label><select className={selectCls} value={opts.transition} onChange={(e) => setO("transition", e.target.value)}>{TRANSITIONS.map((t) => (<option key={t} value={t}>{t}</option>))}</select></div>
+              <Toggle label="显示字幕" on={opts.subtitles} onClick={() => setO("subtitles", !opts.subtitles)} />
+              <Toggle label="同步配音" on={opts.dubOn} onClick={() => setO("dubOn", !opts.dubOn)} />
+              <div className="flex gap-2 pt-1">
+                <button type="button" className={btnG + " h-8 flex-1 px-2 text-[12px]"} onClick={() => { setOpts(DEFAULT_OPTS); notify("画面参数已重置"); }}>重置</button>
+                <button type="button" className={btnG + " h-8 flex-1 px-2 text-[12px]"} onClick={() => { setOpts((o) => Object.assign({}, o, { hue: Math.floor(Math.random() * 4), grain: Math.round(Math.random() * 20) / 20, motion: Math.round((0.6 + Math.random()) * 10) / 10, vignette: Math.round(Math.random() * 20) / 20 })); notify("已随机生成一套画面风格"); }}><IDice className="h-3.5 w-3.5" />随机</button>
+              </div>
+            </div>
+          </div>
+          <div>
+            <Label>画面比例</Label>
+            <div className="mb-3 flex gap-2">
+              {[["9:16", "抖音竖屏"], ["16:9", "B站横屏"]].map((r) => (
+                <button key={r[0]} type="button" onClick={() => setCfg("ratio", r[0])} className={"flex-1 cursor-pointer rounded-xl border px-3 py-2.5 text-center transition-all " + (cfg.ratio === r[0] ? "border-violet-400/50 bg-violet-500/15" : "border-white/10 bg-white/[0.03] hover:border-white/20")}>
+                  <p className={"text-[14px] font-semibold " + (cfg.ratio === r[0] ? "text-violet-200" : "text-zinc-300")}>{r[0]}</p><p className="mt-0.5 text-[11px] text-zinc-500">{r[1]}</p>
+                </button>))}
+            </div>
+            <Label>分辨率</Label>
+            <div className="flex gap-2">{["720P", "1080P"].map((r) => (<button key={r} type="button" onClick={() => setCfg("res", r)} className={"flex-1 cursor-pointer rounded-xl border py-2.5 text-[13px] font-medium transition-all " + (cfg.res === r ? "border-violet-400/50 bg-violet-500/15 text-violet-200" : "border-white/10 bg-white/[0.03] text-zinc-400 hover:border-white/20")}>{r}</button>))}</div>
+          </div>
+          <button type="button" className={btnP + " h-11 w-full text-[14px]"} onClick={doExport}><IExport className="h-4 w-4" />导出成片（{cfg.ratio} · {cfg.res}）</button>
+          <div>
+            <Label>导出历史</Label>
+            <div className="space-y-2">
+              {project.history.map((h) => (
+                <div key={h.id} className="flex items-center gap-3 rounded-xl border border-white/[0.08] bg-white/[0.02] p-3">
+                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-violet-500/10 text-violet-300"><IFilm className="h-4 w-4" /></span>
+                  <div className="min-w-0 flex-1"><p className="truncate text-[13px] text-zinc-200">{h.name}</p><p className="mt-0.5 text-[11.5px] text-zinc-600">{h.ratio} · {h.res} · {h.time}</p></div>
+                  <button type="button" className={btnI} title="下载工程" onClick={exportJSON}><IDownload /></button>
+                </div>))}
+            </div>
+          </div>
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
+function Settings({ notify, onClose }) {
+  const { project, commit, patch } = useProject();
+  const e = project.engine;
+  const [testing, setTesting] = useState(false);
+  const fileRef = useRef(null);
+  const setE = (k, v) => patch((s) => Object.assign({}, s, { engine: Object.assign({}, s.engine, { [k]: v }) }));
+  const test = async () => {
+    if (!e.key.trim() || !e.baseUrl.trim() || !e.model.trim()) { notify("请先填写完整的 Base URL / Model / Key", "error"); return; }
+    setTesting(true);
+    try {
+      const ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+      const timer = setTimeout(() => { if (ctrl) ctrl.abort(); }, 12000);
+      const res = await fetch(e.baseUrl.replace(/\/+$/, "") + "/chat/completions", { method: "POST", signal: ctrl ? ctrl.signal : undefined, headers: { "Content-Type": "application/json", Authorization: "Bearer " + e.key }, body: JSON.stringify({ model: e.model, messages: [{ role: "user", content: "回复 OK" }], max_tokens: 5 }) });
+      clearTimeout(timer);
+      if (res.ok) notify("连接成功，大模型引擎可用"); else notify("连接失败：HTTP " + res.status, "error");
+    } catch (err) { notify("连接失败：" + (err && err.name === "AbortError" ? "超时" : (err && err.message) || "网络错误"), "error"); }
+    setTesting(false);
+  };
+  return (
+    <Modal title="设置 · AI 引擎与工程" onClose={onClose} wide>
+      <div className="space-y-5">
+        <div>
+          <Label>改编引擎</Label>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {[["local", "本地改编引擎", "离线可用 · 人物/对白/场景识别"], ["llm", "大模型引擎", "自带 API Key · OpenAI 兼容"]].map((m) => (
+              <button key={m[0]} type="button" onClick={() => setE("mode", m[0])} className={"cursor-pointer rounded-xl border p-3 text-left transition-all " + (e.mode === m[0] ? "border-violet-400/50 bg-violet-500/15" : "border-white/10 bg-white/[0.03] hover:border-white/20")}>
+                <p className={"text-[13.5px] font-semibold " + (e.mode === m[0] ? "text-violet-200" : "text-zinc-200")}>{m[1]}</p><p className="mt-0.5 text-[11.5px] leading-4 text-zinc-500">{m[2]}</p>
+              </button>))}
+          </div>
+          <p className="mt-2 text-[12px] leading-5 text-zinc-500">选择大模型引擎后，若未配置或调用失败，会自动降级到本地引擎，创作流程不会中断。</p>
+        </div>
+        <div className={"space-y-3 rounded-xl border p-3 " + (e.mode === "llm" ? "border-violet-400/25 bg-violet-500/[0.05]" : "border-white/[0.08] bg-white/[0.02] opacity-70")}>
+          <div><Label>Base URL</Label><input className={inputCls} placeholder="https://api.openai.com/v1" value={e.baseUrl} onChange={(ev) => setE("baseUrl", ev.target.value)} /></div>
+          <div><Label>Model</Label><input className={inputCls} placeholder="gpt-4o-mini" value={e.model} onChange={(ev) => setE("model", ev.target.value)} /></div>
+          <div><Label>API Key（仅保存在本机浏览器）</Label><input className={inputCls} type="password" placeholder="sk-..." value={e.key} onChange={(ev) => setE("key", ev.target.value)} /></div>
+          <div className="flex justify-end"><button type="button" className={btnG} onClick={test} disabled={testing}>{testing ? <ISpin className="h-3.5 w-3.5" /> : <ISpark className="h-3.5 w-3.5" />}测试连接</button></div>
+        </div>
+        <div>
+          <Label>工程管理</Label>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={btnG} onClick={() => fileRef.current && fileRef.current.click()}><IUpload className="h-3.5 w-3.5" />导入工程 JSON</button>
+            <button type="button" className={btnG + " hover:border-red-500/40 hover:text-red-400"} onClick={function () { commit(function () { return seedProject(); }, "已恢复示例工程，可撤销"); onClose(); }}><ITrash className="h-3.5 w-3.5" />恢复示例工程</button>
+            <input ref={fileRef} type="file" accept="application/json" className="hidden" onChange={(ev) => { const f = ev.target.files && ev.target.files[0]; if (f) { const fr = new FileReader(); fr.onload = () => { try { const parsed = sanitize(JSON.parse(String(fr.result))); commit(function () { return parsed; }, "工程已导入，可撤销"); onClose(); } catch (err) { notify("工程文件解析失败", "error"); } }; fr.readAsText(f); } ev.target.value = ""; }} />
+          </div>
+          <div className="mt-3"><Label>项目名称</Label><input className={inputCls} value={project.title} onChange={(ev) => patch((s) => Object.assign({}, s, { title: ev.target.value }))} /></div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+const QUICK = [
+  { key: "t2v", title: "文生视频", desc: "输入文字描述，AI 从零生成视频", icon: <IT2V /> },
+  { key: "i2v", title: "图生视频", desc: "上传一张图片，AI 让画面动起来", icon: <II2V /> },
+  { key: "edit", title: "视频编辑", desc: "用文字指令修改画面：换背景、改天气、换风格", icon: <IEditV /> },
+  { key: "merge", title: "视频拼接", desc: "多个片段按顺序首尾相连合成完整视频", icon: <IConcat /> }
+];
+const MODULES = [
+  { key: "script", label: "剧本工坊", icon: <IScript /> }, { key: "chars", label: "角色资产库", icon: <IChars /> },
+  { key: "board", label: "分镜工坊", icon: <IBoard /> }, { key: "voice", label: "配音工坊", icon: <IMic /> },
+  { key: "video", label: "视频工坊", sub: "文生 / 图生 / 编辑 / 拼接", icon: <IFilm /> }, { key: "export", label: "成片导出", icon: <IExport /> }
+];
+function HomePage({ notify, onLogout }) {
+  const { project, undo, redo, canUndo, canRedo, savedAt } = useProject();
+  const { muted, setMuted, stop } = useSpeech();
+  const [mod, setMod] = useState("script");
+  const [vtab, setVtab] = useState("t2v");
+  const [navOpen, setNavOpen] = useState(false);
+  const [settings, setSettings] = useState(false);
+  const anchor = useRef(null);
+  const total = project.boards.reduce((a, b) => a + b.dur, 0);
+  useEffect(() => () => stop(), [stop]);
+  useEffect(() => {
+    const h = (e) => {
+      const tag = (e.target && e.target.tagName ? e.target.tagName : "").toLowerCase();
+      if (tag === "input" || tag === "textarea" || (e.target && e.target.isContentEditable)) return;
+      if ((e.metaKey || e.ctrlKey) && String(e.key).toLowerCase() === "z") { e.preventDefault(); if (e.shiftKey) redo(); else undo(); }
+    };
+    window.addEventListener("keydown", h);
+    return () => window.removeEventListener("keydown", h);
+  }, [undo, redo]);
+  const openQuick = (k) => { stop(); setMod("video"); setVtab(k); setNavOpen(false); setTimeout(() => { if (anchor.current) anchor.current.scrollIntoView({ behavior: "smooth", block: "start" }); }, 60); };
+  const pick = (k) => { stop(); setMod(k); setNavOpen(false); };
+  const label = (MODULES.find((m) => m.key === mod) || {}).label || "";
+  const Nav = ({ vertical }) => (
+    <nav className={vertical ? "space-y-1" : "grid grid-cols-2 gap-2"}>
+      {MODULES.map((m) => {
+        const a = mod === m.key;
+        return (
+          <button key={m.key} type="button" onClick={() => pick(m.key)} className={"flex w-full cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2.5 text-left text-[13px] transition-all active:translate-y-px " + (a ? "border-violet-400/30 bg-violet-500/[0.12] text-violet-200" : "border-transparent text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-200")}>
+            <span className={a ? "text-violet-300" : "text-zinc-500"}>{m.icon}</span>
+            <span className="min-w-0 flex-1">{m.label}{m.sub && <span className="mt-0.5 block truncate text-[10.5px] leading-4 text-zinc-600">{m.sub}</span>}</span>
+            {a && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-violet-400" />}
+          </button>);
+      })}
+    </nav>
+  );
+  return (
+    <div className="relative flex min-h-screen flex-col overflow-x-hidden bg-[#08080A] text-zinc-100 antialiased">
+      <div className="vf-grid pointer-events-none absolute inset-0 opacity-60" />
+      <div className="pointer-events-none absolute left-1/2 top-[-260px] h-[480px] w-[820px] -translate-x-1/2 rounded-full bg-violet-600/[0.12] blur-[140px]" />
+      <header className="sticky top-0 z-40 border-b border-white/[0.06] bg-[#08080A]/85 backdrop-blur-xl">
+        <div className="mx-auto flex h-16 w-full max-w-[1180px] items-center justify-between gap-2 px-4 sm:px-5">
+          <Brand />
+          <div className="flex items-center gap-2">
+            <span className="hidden items-center gap-1.5 rounded-lg border border-cyan-400/25 bg-cyan-500/10 px-2.5 py-1.5 font-mono text-[12px] text-cyan-200 md:flex"><IClock className="h-3.5 w-3.5" />{project.boards.length} 镜 · {total.toFixed(1)}s</span>
+            <button type="button" onClick={undo} disabled={!canUndo} className={btnI} title="撤销 (Ctrl+Z)"><IUndo /></button>
+            <button type="button" onClick={redo} disabled={!canRedo} className={btnI} title="重做 (Ctrl+Shift+Z)"><IRedo /></button>
+            <button type="button" onClick={() => setMuted(!muted)} className={btnI + (muted ? " border-amber-400/40 text-amber-300" : " border-violet-400/40 text-violet-300")} title={muted ? "已静音，点击开启声音" : "声音开启，点击静音"}>{muted ? <IMute /> : <ISpeaker />}</button>
+            <button type="button" onClick={() => setSettings(true)} className={btnI} title="设置 · AI 引擎"><IGear /></button>
+            <span title="当前用户" className="hidden h-9 w-9 items-center justify-center rounded-full border border-white/15 bg-gradient-to-br from-violet-500 to-purple-700 text-white sm:flex"><IUser /></span>
+            <button type="button" onClick={onLogout} className="inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-lg border border-white/10 bg-white/[0.03] px-3 text-[13px] font-medium text-zinc-300 transition-all hover:border-white/20 hover:bg-white/[0.07] hover:text-white active:translate-y-px"><ILogout className="h-3.5 w-3.5" /><span className="hidden sm:inline">退出登录</span></button>
+          </div>
+        </div>
+      </header>
+      <main className="relative mx-auto w-full max-w-[1180px] flex-1 px-4 pb-28 pt-8 sm:px-5 sm:pt-10">
+        <div className="animate-fade-up">
+          <div className="mb-4 inline-flex items-center gap-1.5 rounded-full border border-violet-400/20 bg-violet-500/[0.08] px-3 py-1 text-[12px] text-violet-200"><ISpark className="h-3.5 w-3.5" />AI 漫剧一站式创作工作台 · {project.engine.mode === "llm" ? "大模型引擎" : "本地改编引擎"}</div>
+          <h1 className="text-[26px] font-semibold tracking-tight text-white sm:text-[30px]">欢迎使用 <span className="bg-gradient-to-r from-violet-300 via-purple-300 to-fuchsia-300 bg-clip-text text-transparent">VidFlow</span></h1>
+          <p className="mt-2 text-[14px] leading-6 text-zinc-500">当前项目「{project.title}」· {project.chars.length} 个角色 · {project.boards.length} 个镜头 · 总时长 {total.toFixed(1)} 秒{savedAt ? " · 已保存 " + savedAt : ""}</p>
+        </div>
+        <div className="mt-8 grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
+          {QUICK.map((f, i) => (
+            <div key={f.key} className="animate-fade-up" style={{ animationDelay: i * 60 + "ms" }}>
+              <button type="button" onClick={() => openQuick(f.key)} className="group flex h-full w-full cursor-pointer flex-col items-start gap-3 rounded-xl border border-white/[0.08] bg-white/[0.03] p-4 text-left transition-all duration-200 hover:-translate-y-0.5 hover:border-violet-400/30 hover:bg-white/[0.05] sm:p-5">
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl border border-violet-400/20 bg-gradient-to-br from-violet-500/20 to-purple-600/20 text-violet-300">{f.icon}</span>
+                <div className="min-w-0"><p className="text-[14.5px] font-semibold tracking-tight text-white">{f.title}</p><p className="mt-1 text-[12.5px] leading-5 text-zinc-500">{f.desc}</p></div>
+                <span className="mt-auto flex items-center gap-1 pt-2 text-[12px] font-medium text-violet-300 opacity-70 transition-all group-hover:gap-2 group-hover:opacity-100">进入功能页<IArrow className="h-3 w-3" /></span>
+              </button>
+            </div>))}
+        </div>
+        <div ref={anchor} className="mt-12 scroll-mt-20">
+          <div className="mb-4 flex items-center gap-3"><h2 className="text-[18px] font-semibold tracking-tight text-white">漫剧创作工作流</h2><span className="h-px flex-1 bg-gradient-to-r from-white/10 to-transparent" /></div>
+          <div className="mb-3 lg:hidden">
+            <button type="button" onClick={() => setNavOpen((v) => !v)} className={btnG + " w-full justify-between"}><span className="flex items-center gap-2"><IMenu />{label}</span><span className="text-[12px] text-zinc-500">{navOpen ? "收起 ▲" : "展开 ▼"}</span></button>
+            {navOpen && <div className="animate-fade-up mt-2 rounded-xl border border-white/[0.08] bg-[#0C0C0F]/95 p-2 backdrop-blur-xl"><Nav vertical={false} /></div>}
+          </div>
+          <div className="flex gap-4">
+            <aside className="sticky top-20 hidden w-[216px] shrink-0 self-start lg:block">
+              <div className="rounded-xl border border-white/[0.08] bg-[#0C0C0F]/80 p-3 backdrop-blur-xl">
+                <p className="px-3 pb-2 pt-1 text-[11px] tracking-[0.2em] text-zinc-600">创作流程</p>
+                <Nav vertical />
+                <div className="mt-3 border-t border-white/[0.06] px-3 pt-3"><p className="text-[11px] leading-4 text-zinc-600">Ctrl+Z 撤销 · Ctrl+Shift+Z 重做</p></div>
+              </div>
+            </aside>
+            <div className="min-w-0 flex-1">
+              {mod === "script" && <ScriptStudio notify={notify} goBoard={() => pick("board")} />}
+              {mod === "chars" && <CharacterLibrary notify={notify} />}
+              {mod === "board" && <StoryboardStudio notify={notify} />}
+              {mod === "voice" && <DubbingStudio notify={notify} />}
+              {mod === "video" && <VideoStudio notify={notify} tab={vtab} setTab={setVtab} />}
+              {mod === "export" && <ExportStudio notify={notify} />}
+            </div>
+          </div>
+        </div>
+        <p className="mt-14 pb-2 text-center text-[12px] text-zinc-600">更多创作能力持续上线中 · VidFlow AI 漫剧一站式创作工作台</p>
+      </main>
+      {settings && <Settings notify={notify} onClose={() => setSettings(false)} />}
+    </div>
+  );
+}
+
+const CSS = [
+  "html,body,#root{background:#08080A;min-height:100%;}",
+  "body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Arial,sans-serif;}",
+  "select option{background:#101014;color:#f4f4f5;}",
+  "textarea::placeholder{white-space:pre-line;color:#5b5468;}",
+  "@keyframes vfUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}",
+  ".animate-fade-up{animation:vfUp .38s cubic-bezier(.16,1,.3,1) both;}",
+  "@keyframes vfSpin{to{transform:rotate(360deg)}}",
+  ".animate-spin{animation:vfSpin .8s linear infinite;}",
+  ".vf-grid{background-image:linear-gradient(to right,rgba(255,255,255,.028) 1px,transparent 1px),linear-gradient(to bottom,rgba(255,255,255,.028) 1px,transparent 1px);background-size:64px 64px;-webkit-mask-image:radial-gradient(ellipse 80% 60% at 50% 35%,#000 40%,transparent 100%);mask-image:radial-gradient(ellipse 80% 60% at 50% 35%,#000 40%,transparent 100%);}",
+  "::selection{background:rgba(139,92,246,.35);color:#fff;}",
+  "input:-webkit-autofill,input:-webkit-autofill:focus{-webkit-box-shadow:0 0 0 1000px #101014 inset;-webkit-text-fill-color:#f4f4f5;caret-color:#f4f4f5;}",
+  "::-webkit-scrollbar{width:10px;height:10px;}",
+  "::-webkit-scrollbar-track{background:rgba(255,255,255,.03);}",
+  "::-webkit-scrollbar-thumb{background:linear-gradient(180deg,#7c5cd6,#a78bfa);border-radius:6px;border:2px solid #08080A;}",
+  "::-webkit-scrollbar-thumb:hover{background:linear-gradient(180deg,#a78bfa,#ff6fd8);}",
+  ".vf-scroll::-webkit-scrollbar{width:8px;height:8px;}",
+  ".vf-range{-webkit-appearance:none;appearance:none;height:4px;border-radius:999px;background:linear-gradient(90deg,#7c5cd6,#ff6fd8);outline:none;cursor:pointer;}",
+  ".vf-range::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:#F4F1EA;border:2px solid #A78BFA;box-shadow:0 0 10px rgba(167,139,250,.7);cursor:pointer;}",
+  ".vf-range::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:#F4F1EA;border:2px solid #A78BFA;cursor:pointer;}",
+  ".line-clamp-1{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden;}",
+  ".line-clamp-2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;}",
+  "@media (prefers-reduced-motion:reduce){.animate-fade-up{animation:none}*{transition-duration:.01ms!important}}"
+].join("\n");
+
+class Boundary extends React.Component {
+  constructor(p) { super(p); this.state = { err: null }; }
+  static getDerivedStateFromError(e) { return { err: e }; }
+  render() {
+    if (this.state.err) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-[#08080A] p-6 text-zinc-200">
+          <div className="w-full max-w-[520px] rounded-xl border border-red-500/25 bg-red-950/20 p-6">
+            <h1 className="mb-2 text-[18px] font-semibold text-white">页面渲染出错</h1>
+            <p className="mb-4 text-[13px] leading-6 text-zinc-400">{String((this.state.err && this.state.err.message) || this.state.err)}</p>
+            <div className="flex gap-2">
+              <button type="button" onClick={function () { try { window.localStorage.removeItem(PROJECT_KEY); } catch (e) {} window.location.reload(); }} className={btnP}>清除本地数据并重载</button>
+              <button type="button" onClick={function () { window.location.reload(); }} className={btnG}>重新加载</button>
+            </div>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+function UndoBridge({ r }) { const { undo } = useProject(); useEffect(() => { r.current = undo; }, [undo, r]); return null; }
+export default function App() {
+  const [view, setView] = useState("login");
+  const [social, setSocial] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState(null);
+  const undoRef = useRef(null);
+  const notify = useCallback((message, type) => setToast({ message: message, type: type || "success", id: Date.now(), undo: /可撤销/.test(message) }), []);
+  useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), toast.undo ? 5200 : 3200); return () => clearTimeout(t); }, [toast]);
+  const enter = useCallback((msg) => { setSocial(null); setBusy(false); setView("home"); if (msg) setToast({ message: msg, type: "success", id: Date.now() }); }, []);
+  const onSocial = useCallback((k) => {
+    if (social || busy) return;
+    if (k === "qq") { notify("QQ登录暂未开放，敬请期待", "error"); return; }
+    const found = SOCIAL.find((p) => p.key === k);
+    setSocial(k); setToast(null);
+    setTimeout(() => { setSocial(null); enter("已通过 " + (found ? found.label : k) + " 完成授权，欢迎回来"); }, 1400);
+  }, [social, busy, notify, enter]);
+  const shared = { go: (v) => { setSocial(null); setBusy(false); setToast(null); setView(v); }, onSocial: onSocial, busySocial: social, onDone: enter, notify: notify, setBusy: setBusy };
+  return (
+    <Boundary>
+      <style>{CSS}</style>
+      <SpeechProvider notify={notify}>
+        <ProjectProvider notify={notify}>
+          <UndoBridge r={undoRef} />
+          {view === "home" ? <HomePage notify={notify} onLogout={() => { setView("login"); setToast({ message: "已退出登录，期待你的下一次创作", type: "success", id: Date.now() }); }} />
+            : <AuthShell notify={notify}>{view === "login" ? <LoginPage {...shared} /> : <RegisterPage {...shared} />}</AuthShell>}
+        </ProjectProvider>
+      </SpeechProvider>
+      <Toast toast={toast} onUndo={() => { if (undoRef.current) undoRef.current(); setToast(null); }} />
+    </Boundary>
+  );
+}
+
+/* ==========================================================================
+   首次访问隐私声明 · 独立追加模块
+   纯 HTML + CSS + JS，挂在 document.body 上，不进入 React 渲染树，
+   不修改任何现有组件、函数、CSS 变量与配色。
+   ========================================================================== */
+(function mountPrivacyNotice() {
+  if (typeof window === "undefined" || typeof document === "undefined") return;
+
+  var SEEN_KEY = "vidflow_privacy_seen";
+  var ROOT_ID = "vf-privacy-root";
+  var STYLE_ID = "vf-privacy-style";
+
+  function alreadySeen() {
+    try { return window.localStorage.getItem(SEEN_KEY) === "1"; } catch (e) { return false; }
+  }
+  function markSeen() {
+    try { window.localStorage.setItem(SEEN_KEY, "1"); } catch (e) {}
+  }
+
+  var PRIVACY_CSS = [
+    "#vf-privacy-root{position:fixed;inset:0;z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang SC','Hiragino Sans GB','Microsoft YaHei',Arial,sans-serif;-webkit-font-smoothing:antialiased;}",
+    "#vf-privacy-root *{box-sizing:border-box;}",
+    "#vf-privacy-root .vf-privacy-scrim{position:absolute;inset:0;background:rgba(5,4,9,.74);backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px);animation:vfPrivacyFade .26s ease both;}",
+    "#vf-privacy-root .vf-privacy-card{position:relative;display:flex;flex-direction:column;width:min(560px,90vw);max-height:85vh;border:1px solid rgba(167,139,250,.24);border-radius:18px;background:linear-gradient(168deg,#17132A 0%,#110F1A 58%,#0D0B14 100%);box-shadow:0 40px 110px -30px rgba(0,0,0,.95),0 0 0 1px rgba(255,111,216,.06),inset 0 1px 0 rgba(255,255,255,.05);overflow:hidden;animation:vfPrivacyRise .4s cubic-bezier(.16,1,.3,1) both;}",
+    "#vf-privacy-root .vf-privacy-bar{flex:0 0 auto;height:3px;background:linear-gradient(90deg,#7C5CD6,#A78BFA 38%,#FF6FD8 68%,#35D6C4);}",
+    "#vf-privacy-root .vf-privacy-scroll{overflow-y:auto;overscroll-behavior:contain;padding:22px 24px 20px;scrollbar-width:thin;scrollbar-color:#7C5CD6 rgba(255,255,255,.05);}",
+    "#vf-privacy-root .vf-privacy-scroll::-webkit-scrollbar{width:8px;}",
+    "#vf-privacy-root .vf-privacy-scroll::-webkit-scrollbar-track{background:rgba(255,255,255,.04);border-radius:8px;}",
+    "#vf-privacy-root .vf-privacy-scroll::-webkit-scrollbar-thumb{background:linear-gradient(180deg,#7C5CD6,#A78BFA);border-radius:8px;}",
+    "#vf-privacy-root .vf-privacy-scroll::-webkit-scrollbar-thumb:hover{background:linear-gradient(180deg,#A78BFA,#FF6FD8);}",
+    "#vf-privacy-root .vf-privacy-head{display:flex;align-items:center;gap:12px;margin-bottom:16px;}",
+    "#vf-privacy-root .vf-privacy-badge{flex:0 0 auto;width:40px;height:40px;display:flex;align-items:center;justify-content:center;border-radius:12px;border:1px solid rgba(167,139,250,.3);background:linear-gradient(150deg,rgba(124,92,214,.35),rgba(255,111,216,.16));color:#C4B5FD;box-shadow:0 10px 26px -14px rgba(139,92,246,.9);}",
+    "#vf-privacy-root .vf-privacy-eyebrow{margin:0 0 3px;font-size:11px;letter-spacing:.2em;color:#8B8398;text-transform:uppercase;}",
+    "#vf-privacy-root .vf-privacy-title{margin:0;font-size:19px;line-height:1.3;font-weight:600;letter-spacing:-.01em;color:#F4F1EA;}",
+    "#vf-privacy-root .vf-privacy-lead{margin:0 0 12px;font-size:13.5px;line-height:1.75;color:#9A93A8;}",
+    "#vf-privacy-root .vf-privacy-strong{margin:0 0 14px;padding:11px 14px;border-radius:12px;border:1px solid rgba(167,139,250,.22);border-left:3px solid #A78BFA;background:linear-gradient(100deg,rgba(124,92,214,.18),rgba(53,214,196,.07));font-size:14.5px;line-height:1.7;font-weight:600;color:#EDE9FE;}",
+    "#vf-privacy-root .vf-privacy-list{margin:0 0 16px;padding:0;list-style:none;display:flex;flex-direction:column;gap:9px;}",
+    "#vf-privacy-root .vf-privacy-list li{display:flex;align-items:flex-start;gap:10px;font-size:13.5px;line-height:1.7;color:#D6D0E4;}",
+    "#vf-privacy-root .vf-privacy-dot{flex:0 0 auto;width:7px;height:7px;margin-top:8px;border-radius:2px;transform:rotate(45deg);background:linear-gradient(135deg,#A78BFA,#35D6C4);box-shadow:0 0 8px rgba(167,139,250,.55);}",
+    "#vf-privacy-root .vf-privacy-note{margin:0 0 14px;padding:12px 14px;border-radius:12px;border:1px solid rgba(245,165,36,.24);border-left:3px solid #F5A524;background:linear-gradient(100deg,rgba(245,165,36,.12),rgba(245,165,36,.03));font-size:13px;line-height:1.8;color:#F0D9AE;}",
+    "#vf-privacy-root .vf-privacy-note b{font-weight:600;color:#F5C877;}",
+    "#vf-privacy-root .vf-privacy-tail{margin:0;padding-top:13px;border-top:1px solid rgba(255,255,255,.07);font-size:13px;line-height:1.8;color:#8FA3A8;}",
+    "#vf-privacy-root .vf-privacy-foot{display:flex;justify-content:flex-end;padding-top:18px;}",
+    "#vf-privacy-root .vf-privacy-ok{appearance:none;-webkit-appearance:none;cursor:pointer;border:1px solid rgba(167,139,250,.34);border-radius:12px;padding:0 26px;height:44px;font-size:14px;font-weight:600;font-family:inherit;color:#fff;background:linear-gradient(90deg,#7C5CD6,#A78BFA 52%,#C060C8);box-shadow:0 14px 34px -14px rgba(139,92,246,.95);transition:transform .16s ease,box-shadow .2s ease,filter .2s ease;}",
+    "#vf-privacy-root .vf-privacy-ok:hover{filter:brightness(1.08);box-shadow:0 18px 40px -14px rgba(192,96,200,.95);transform:translateY(-1px);}",
+    "#vf-privacy-root .vf-privacy-ok:active{transform:translateY(1px);}",
+    "#vf-privacy-root .vf-privacy-ok:focus-visible{outline:2px solid #35D6C4;outline-offset:3px;}",
+    "#vf-privacy-root.vf-privacy-out .vf-privacy-scrim{animation:vfPrivacyFade .18s ease reverse both;}",
+    "#vf-privacy-root.vf-privacy-out .vf-privacy-card{animation:vfPrivacyRise .18s ease reverse both;}",
+    "@keyframes vfPrivacyFade{from{opacity:0}to{opacity:1}}",
+    "@keyframes vfPrivacyRise{from{opacity:0;transform:translateY(16px) scale(.97)}to{opacity:1;transform:none}}",
+    "@media (max-width:520px){#vf-privacy-root{padding:12px;}#vf-privacy-root .vf-privacy-scroll{padding:18px 16px 16px;}#vf-privacy-root .vf-privacy-title{font-size:17px;}#vf-privacy-root .vf-privacy-ok{width:100%;}}",
+    "@media (prefers-reduced-motion:reduce){#vf-privacy-root .vf-privacy-scrim,#vf-privacy-root .vf-privacy-card{animation:none;}#vf-privacy-root .vf-privacy-ok{transition:none;}}"
+  ].join("\n");
+
+  var PRIVACY_HTML =
+    '<div class="vf-privacy-scrim"></div>' +
+    '<div class="vf-privacy-card" role="dialog" aria-modal="true" aria-labelledby="vf-privacy-title" aria-describedby="vf-privacy-body">' +
+      '<div class="vf-privacy-bar"></div>' +
+      '<div class="vf-privacy-scroll">' +
+        '<div class="vf-privacy-head">' +
+          '<span class="vf-privacy-badge" aria-hidden="true">' +
+            '<svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3 5 6v5.4c0 4.2 2.9 7.6 7 9.6 4.1-2 7-5.4 7-9.6V6l-7-3Z" stroke-linejoin="round"/><path d="M9.4 12.2 11.3 14l3.4-3.6" stroke-linecap="round" stroke-linejoin="round"/></svg>' +
+          '</span>' +
+          '<div><p class="vf-privacy-eyebrow">Privacy Notice</p><h2 class="vf-privacy-title" id="vf-privacy-title">欢迎使用 VidFlow</h2></div>' +
+        '</div>' +
+        '<div id="vf-privacy-body">' +
+          '<p class="vf-privacy-lead">在开始之前，有件事想告诉你：</p>' +
+          '<p class="vf-privacy-strong">我们不收集你的任何个人信息。</p>' +
+          '<ul class="vf-privacy-list">' +
+            '<li><span class="vf-privacy-dot"></span><span>不需要注册、不需要登录</span></li>' +
+            '<li><span class="vf-privacy-dot"></span><span>不使用 Cookie 追踪</span></li>' +
+            '<li><span class="vf-privacy-dot"></span><span>你输入的内容全部保存在你自己的浏览器里</span></li>' +
+            '<li><span class="vf-privacy-dot"></span><span>清除浏览器数据即可彻底删除</span></li>' +
+          '</ul>' +
+          '<p class="vf-privacy-note">唯一需要说明的是：使用 AI 生成功能时，剧本文本会发送给大模型服务商以完成生成，该请求可能包含<b>你的 IP 地址</b>。</p>' +
+          '<p class="vf-privacy-tail">我们物理上没有地方存你的数据——因为这个工具没有后端数据库。</p>' +
+        '</div>' +
+        '<div class="vf-privacy-foot"><button type="button" class="vf-privacy-ok" id="vf-privacy-ok">我知道了</button></div>' +
+      '</div>' +
+    '</div>';
+
+  function openPrivacy() {
+    if (alreadySeen()) return;
+    if (document.getElementById(ROOT_ID)) return;
+
+    var style = document.createElement("style");
+    style.id = STYLE_ID;
+    style.textContent = PRIVACY_CSS;
+    document.head.appendChild(style);
+
+    var root = document.createElement("div");
+    root.id = ROOT_ID;
+    root.innerHTML = PRIVACY_HTML;
+    document.body.appendChild(root);
+
+    var prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    var btn = document.getElementById("vf-privacy-ok");
+    var closing = false;
+
+    function onKey(e) {
+      if (e.key === "Escape") { e.preventDefault(); dismiss(); }
+      else if (e.key === "Tab") { e.preventDefault(); if (btn) btn.focus(); }
+    }
+    function dismiss() {
+      if (closing) return;
+      closing = true;
+      markSeen();
+      document.removeEventListener("keydown", onKey, true);
+      document.body.style.overflow = prevOverflow;
+      root.classList.add("vf-privacy-out");
+      window.setTimeout(function () {
+        if (root.parentNode) root.parentNode.removeChild(root);
+        var s = document.getElementById(STYLE_ID);
+        if (s && s.parentNode) s.parentNode.removeChild(s);
+      }, 190);
+    }
+
+    if (btn) {
+      btn.addEventListener("click", dismiss);
+      try { btn.focus(); } catch (e) {}
+    }
+    document.addEventListener("keydown", onKey, true);
+  }
+
+  if (document.body) openPrivacy();
+  else document.addEventListener("DOMContentLoaded", openPrivacy, { once: true });
+})();
